@@ -149,6 +149,29 @@ def hornwort(seed):
 def chara(seed):
     return tuft(seed, 70, 0.34, 0.10, 0.25, 0.007, 20, 30, (0.075, 0.11, 0.045), (0.13, 0.17, 0.06), twist=0.3)
 
+def vallisneria_tall(seed):
+    'Tall ribbon weed reaching the surface in 1.2-2.2 m of water.'
+    return tuft(seed, 22, 0.22, 1.2, 2.2, 0.028, 7, 70, (0.040, 0.105, 0.038), (0.09, 0.21, 0.08), twist=0.5)
+
+
+def pondweed_tall(seed):
+    'Tall pondweed: long stems with leaves, up to 1.8 m.'
+    rnd = random.Random(seed)
+    b = Builder(1.8)
+    for _ in range(6):
+        base = Vector((rnd.uniform(-0.18, 0.18), rnd.uniform(-0.18, 0.18), -0.02))
+        height = rnd.uniform(1.1, 1.8)
+        yaw = rnd.uniform(0, 2 * math.pi)
+        p = base
+        leaf(b, rnd, p, yaw, height, 0.01, 3, 20, (0.05, 0.10, 0.04), (0.09, 0.17, 0.06), segments=8)
+        for step in range(7):
+            t = (step + 1) / 8
+            p = base + horizontal(yaw) * (0.12 * t * t * height) + Vector((0, 0, height * t))
+            for k in (-1, 1):
+                leaf(b, rnd, p, yaw + k * math.pi / 2 + rnd.uniform(-0.3, 0.3), rnd.uniform(0.06, 0.11), 0.035, 60, 22,
+                     jitter((0.07, 0.145, 0.055), rnd, 0.01), jitter((0.13, 0.23, 0.08), rnd, 0.015), segments=4)
+    return b
+
 
 PARTS = {
     'Weed_Ribbon': vallisneria,
@@ -157,6 +180,8 @@ PARTS = {
     'Weed_Pondweed': pondweed,
     'Weed_Hornwort': hornwort,
     'Weed_Chara': chara,
+    'Weed_RibbonTall': vallisneria_tall,
+    'Weed_PondweedTall': pondweed_tall,
 }
 
 

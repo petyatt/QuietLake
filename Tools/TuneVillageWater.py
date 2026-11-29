@@ -19,14 +19,14 @@ assert RIPPLE_BASE, 'Run CreateVillageWater.py first'
 
 # Humic pond water: green and red carry about as far, blue dies first - a brownish olive haze.
 LAKE = {
-    'Absorption': (9.5, 11.5, 5.0, 8.0),
-    'Scattering': (0.7, 0.66, 0.48, 0.5),
-    'Water Albedo': (0.36, 0.35, 0.3, 0.5),
+    'Absorption': (11.0, 13.0, 8.5, 8.0),
+    'Scattering': (0.45, 0.42, 0.32, 0.5),
+    'Water Albedo': (0.34, 0.36, 0.27, 0.5),
 }
 # Streams run shallow over the clay: a little clearer and browner.
 RIVER = {
-    'Absorption': (14.0, 15.5, 6.5, 8.0),
-    'Scattering': (0.5, 0.45, 0.37, 0.5),
+    'Absorption': (15.0, 16.6, 9.5, 8.0),
+    'Scattering': (0.4, 0.37, 0.3, 0.5),
     'Water Albedo': (0.4, 0.38, 0.3, 0.5),
 }
 # How strongly the ALakeRipples height field bends the Water normal. In a calm the lake is a mirror

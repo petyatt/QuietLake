@@ -18,6 +18,10 @@ LAYERS = {
     'G': (SURF + 'Uncut_Grass_oilpt20/High/oilpt20_tier_1/Textures/', 'oilpt20', 220.0),
     'F': (SURF + 'Mossy_Forest_Floor_vfylbge/High/vfylbge_tier_1/Textures/', 'vfylbge', 160.0),
     'M': (SURF + 'Nordic_Moss_se4rwei/High/se4rwei_tier_1/Textures/', 'se4rwei', 200.0),
+    # The lake bed: light silt in the shallows, pebbles where the noise puts them, darker and
+    # greener with depth (docs/superpowers/plans/2026-11-29-lake-bottom.md, Task 2).
+    'S': (SURF + 'Silty_Soil_pjDrX0/High/pjDrX0_tier_1/Textures/', 'pjDrX0', 180.0),
+    'Q': (SURF + 'Beach_Pebbles_udsicdffw/High/udsicdffw_tier_1/Textures/', 'udsicdffw', 140.0),
 }
 RAIN_RETURN = 'return c * lerp(1.0, 0.62, Wt);'
 LAWN_MARKER = '// Village lawn pilot. Keep the footprint aligned with LakeBiomes.cpp.'
@@ -102,6 +106,10 @@ def build(PATH, landscape):
 
   position = node(mat, unreal.MaterialExpressionWorldPosition)
   wetness = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Wetness')
+  sun = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Sunshine')
+  daylight = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Daylight')
+  rain = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Rain')
+  clock = node(mat, unreal.MaterialExpressionTime)
   if landscape:
     layer = lambda n: node(mat, unreal.MaterialExpressionLandscapeLayerSample, parameter_name=n, preview_weight=0.0)
     vertex = custom(mat, 'return float3(R, G, B);', [('R', layer('Meadow')), ('G', layer('Forest')), ('B', layer('Clay'))])
@@ -139,6 +147,26 @@ def build(PATH, landscape):
   return float3(grass, moss, wet);
   """, [('P', position), ('V', vertex)])
 
+  # What the water covers: 0 on land, 1 under it; where the pebbles lie and how deep the bed is.
+  # The waterline is Z = -25 (LakeMap::SurfaceZ).
+  bed = custom(mat, """
+  float2 p = P.xy * 0.011; float n = 0; float a = 0.5;
+  for (int i = 0; i < 3; i++) {
+      float2 c = floor(p); float2 f = frac(p); f = f * f * (3 - 2 * f);
+      float h00 = frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453);
+      float h10 = frac(sin(dot(c + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
+      float h01 = frac(sin(dot(c + float2(0, 1), float2(127.1, 311.7))) * 43758.5453);
+      float h11 = frac(sin(dot(c + float2(1, 1), float2(127.1, 311.7))) * 43758.5453);
+      n += a * lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
+      p = p * 2.03 + 11.7; a *= 0.5;
+  }
+  float depth = -(P.z + 25.0);                       // cm below the waterline
+  float underwater = smoothstep(6.0, 40.0, depth);   // the bed starts just under the surface
+  float deep = saturate((depth - 40.0) / 260.0);
+  float pebble = smoothstep(0.50, 0.66, n);
+  return float3(underwater, pebble, deep);
+  """, [('P', position)])
+
   BLEND = 'float g = W.x, m = W.y; float f = saturate(1 - g - m);\n'
   color_code = BLEND + """
   float3 c = G * (g * 0.78) + F * f + M * m;
@@ -153,24 +181,53 @@ def build(PATH, landscape):
   float lum = dot(F, float3(0.3, 0.5, 0.2));
   float3 clay = float3(0.40, 0.28, 0.17) * saturate(lum * 2.4 + 0.35) * (0.88 + 0.12 * sin(P.z * 0.21 + sin(P.x * 0.01)));
   c = lerp(c, clay, V.b);
+  // The lake bed: light silt with pebble patches in the shallows, darker and greener deeper.
+  float3 bedCol = lerp(S, Q, B.y * 0.6) * lerp(1.0, 0.70, B.z);
+  bedCol *= float3(0.50, 0.52, 0.40);                 // wet lake silt, not a white beach band
+  bedCol = lerp(bedCol, bedCol * float3(0.75, 0.82, 0.70), B.z);
+  c = lerp(c, bedCol, B.x);
+  // Sunlight breaking through the surface: soft moving caustics on the bed in clear weather.
+  float2 cuv = P.xy / 110.0;
+  float t = Time * 0.35;
+  float c1 = 0.5 + 0.5 * sin((cuv.x + sin(cuv.y * 1.7 + t)) * 8.0 + t);
+  float c2 = 0.5 + 0.5 * sin((cuv.y + sin(cuv.x * 1.3 - t * 1.2)) * 9.0 - t);
+  float caustic = pow(saturate(c1 * c2), 3.0);
+  c += float3(0.55, 0.60, 0.42) * caustic * B.x * (1.0 - B.z) * Sun * Day * (1.0 - Rain);
   // After rain the ground darkens (MPC_Weather.Wetness).
   return c * lerp(1.0, 0.62, Wt);
   """
   color = custom(mat, color_code,
-                 [('W', weights), ('G', samples['GB']), ('F', samples['FB']), ('M', samples['MB']), ('P', position), ('V', vertex), ('Wt', wetness)])
+                 [('W', weights), ('G', samples['GB']), ('F', samples['FB']), ('M', samples['MB']),
+                  ('S', samples['SB']), ('Q', samples['QB']), ('B', bed), ('P', position), ('V', vertex), ('Wt', wetness),
+                  ('Time', clock), ('Sun', sun), ('Day', daylight), ('Rain', rain)])
   if landscape and unreal.EditorAssetLibrary.does_asset_exist('/Game/Biomes/T_VillageLawnCoverage'):
       apply_lawn_colour(mat, color, position)
   normal = custom(mat, BLEND + """
   float3 n = G * g + F * f + M * m;
+  n = lerp(n, normalize(lerp(S, Q, B.y)), B.x);       // the bed's own relief under the water
   n.xy *= lerp(1.0, 0.6, W.z);                         // wet ground looks smoother
   n.xy *= lerp(1.0, 0.55, V.b);                        // clay is smoother than leaf litter
   return normalize(n);
-  """, [('W', weights), ('G', samples['GN']), ('F', samples['FN']), ('M', samples['MN']), ('V', vertex)])
-  rough = custom(mat, BLEND + 'float r = G.g * g + F.g * f + M.g * m;\nr = lerp(r, 0.8, V.b);\nr = lerp(r, 0.35, Wt);\nreturn lerp(r, 0.28, W.z);',
-                 [('W', weights), ('G', samples['GORM']), ('F', samples['FORM']), ('M', samples['MORM']), ('V', vertex), ('Wt', wetness)],
+  """, [('W', weights), ('G', samples['GN']), ('F', samples['FN']), ('M', samples['MN']),
+        ('S', samples['SN']), ('Q', samples['QN']), ('B', bed), ('V', vertex)])
+  rough = custom(mat, BLEND + """
+  float r = G.g * g + F.g * f + M.g * m;
+  r = lerp(r, 0.8, V.b);
+  r = lerp(r, 0.35, Wt);
+  r = lerp(r, 0.28, W.z);
+  r = lerp(r, lerp(S.g, Q.g, B.y) * 0.95, B.x);
+  return r;
+  """,
+                 [('W', weights), ('G', samples['GORM']), ('F', samples['FORM']), ('M', samples['MORM']),
+                  ('S', samples['SORM']), ('Q', samples['QORM']), ('B', bed), ('V', vertex), ('Wt', wetness)],
                  unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-  ao = custom(mat, BLEND + 'return G.r * g + F.r * f + M.r * m;',
-              [('W', weights), ('G', samples['GORM']), ('F', samples['FORM']), ('M', samples['MORM'])],
+  ao = custom(mat, BLEND + """
+  float ao = G.r * g + F.r * f + M.r * m;
+  ao = lerp(ao, lerp(S.r, Q.r, B.y), B.x);
+  return ao;
+  """,
+              [('W', weights), ('G', samples['GORM']), ('F', samples['FORM']), ('M', samples['MORM']),
+               ('S', samples['SORM']), ('Q', samples['QORM']), ('B', bed)],
               unreal.CustomMaterialOutputType.CMOT_FLOAT1)
 
   for src, prop in [(color, unreal.MaterialProperty.MP_BASE_COLOR), (normal, unreal.MaterialProperty.MP_NORMAL),
@@ -194,6 +251,23 @@ if os.environ.get('QUIETLAKE_TERRAIN_LAWN_ONLY') == '1':
 else:
     build('/Game/Materials/M_TerrainScanned', False)
     build('/Game/Materials/M_LakeLandscape', True)
+
+    # The bottom litter and pebbles are drawn as HISM instances: their own materials need the
+    # instanced usage flag too, or the instances fall back to the default material in game.
+    for path in ('/Game/Bottom/M_BottomLog', '/Game/Bottom/M_BottomBranch1', '/Game/Bottom/M_BottomBranch2',
+                 '/Game/Bottom/M_BottomBranch3', '/Game/Bottom/M_BottomShell', '/Game/Bottom/M_BottomCrayfish',
+                 '/Game/Bottom/M_Pebble_FlatOval', '/Game/Bottom/M_Pebble_Round',
+                 '/Game/Bottom/M_Pebble_Asymmetric', '/Game/Bottom/M_Pebble_Teardrop'):
+        litter = unreal.load_asset(path)
+        if not litter:
+            raise RuntimeError('Missing bottom-litter material ' + path + ' (HISM instances would render with the default material)')
+        if not litter.get_editor_property('used_with_instanced_static_meshes'):
+            litter.set_editor_property('used_with_instanced_static_meshes', True)
+            lib.recompile_material(litter)
+            unreal.EditorAssetLibrary.save_asset(path)
+            if not litter.get_editor_property('used_with_instanced_static_meshes'):
+                raise RuntimeError('Could not enable instanced usage on ' + path)
+            unreal.log('QUIET_LAKE_INSTANCED ' + path)
 
     # Fab's Megascans master materials ship without the instanced-mesh usage flag.
     for master in ('/Game/Fab/Materials/Standard/M_MS_Base_Fuzz', '/Game/Fab/Materials/Standard/M_MS_Base'):

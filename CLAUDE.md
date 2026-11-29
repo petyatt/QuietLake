@@ -8,7 +8,7 @@
 
 - [README.md](README.md) — короткое руководство: запуск, управление, сборка, последние проверки.
 - [WORLD.md](WORLD.md) — мир и механики, единственный источник истины.
-- [docs/CHECKS.md](docs/CHECKS.md) — журнал проверок (132 записей); новые проверки — туда, в README только последние.
+- [docs/CHECKS.md](docs/CHECKS.md) — журнал проверок (135 записей); новые проверки — туда, в README только последние.
 - [CLAUDE.md](CLAUDE.md) — операции для агента (этот файл).
 
 ## Правила работы
@@ -66,8 +66,8 @@ powershell -ExecutionPolicy Bypass -File Tools/WorldBuild.ps1 -SkipBuild -NoBiom
 
 После правки рельефа, воды или биомов запускать именно его: он сам проверит `QUIET_LAKE_LEVEL`, `QUIET_LAKE_BIOMES`, воду и выравнивание (`QUIET_LAKE_ALIGN`, порог среднего 10 см).
 
-Автотесты — 38 в шести файлах.
-`LakeFishingTest.cpp` (13), `LakeFishTest.cpp` (12), `LakeWorldTest.cpp` (6), `LakeSwimmerTest.cpp` (2), `LakeHeavyLandingTest.cpp` (2), `LakeFishLandingTest.cpp` (3).
+Автотесты — 39 в шести файлах.
+`LakeFishingTest.cpp` (13), `LakeFishTest.cpp` (12), `LakeWorldTest.cpp` (7), `LakeSwimmerTest.cpp` (2), `LakeHeavyLandingTest.cpp` (2), `LakeFishLandingTest.cpp` (3).
 Общие фикстуры и детерминированный `SpawnFish` — `Source/QuietLake/LakeTestCommon.h`: seed считается из вида, веса, места и школы, а не из `GetUniqueID`, поэтому результат не зависит от порядка тестов.
 результат — строки `Test Completed` в `Saved/Logs/QuietLake.log`. Запускать дважды: часть тестов случайна.
 
@@ -153,6 +153,8 @@ MSYS_NO_PATHCONV=1 "/c/Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe" C:/F
 - `LakeMap.h/.cpp` — форма озера (SDF), глубины, рельеф дна (ямы, широкие поднятия и впадины, мягкий шум — без ступенек), места рыбалки, зоны; разметка деревни `Village()` и её мостовых `VillagePaved()`.
 - `LakeVillage.h/.cpp` — `ALakeVillage`: деревня у озера по разметке `LakeMap::Village()` из готовых моделей `Content/Village/Lakeside` (дома `SM_House01…08`, магазин `SM_Shop`, избушка, сараи и навесы, заборы с воротами, причал, огороды, дрова, бельё, цветы, камни, тростник; подготовка — `Tools/PrepareVillageAssets.py`/`RebakeVillageAssets.py` в Blender, импорт — `Tools/ImportVillageAssets.py` в полном редакторе через `-ExecutePythonScript=`); дома на каменных подушках, улицы и тропинки. Нарисованных вывесок с 10.11 нет (`M_SignText` и `T_Sign_*` в `Content/Village` остались без применения). Превью `-VillagePreview`.
 - Подводные травы дна — `Tools/GenerateLakeWeeds.py` (Blender) и `Tools/ImportLakeWeeds.py` (материал `M_WeedBlades` в `/Game/Plants/Weeds`); расставляет их `ALakeEnvironment` по глубине и `LakeMap::WeedAmount` (лог `QUIET_LAKE_WEEDS`), там же старые деревья, кучи брёвен и камни на дне.
+- `Tools/CreateTerrainMaterial.py` для подводного дна требует текстуры Fab `/Game/Fab/Megascans/Surfaces/Silty_Soil_pjDrX0` и `Beach_Pebbles_udsicdffw` (Content/Fab в gitignore: на новой машине поставить оба набора через Fab, 4K, бесплатные).
+- `LakeBottom.h/.cpp` — подводные заросли и донный реквизит: детерминированная раскладка `LakeBottom::DefaultLayout()` (сид 29112026) по зонам `LakeMap::WeedAmount` и мелководьям, травами/галькой/корягами; HISM-компоненты ставит `ALakeEnvironment::BeginPlay`; тест `QuietLake.World.BottomBeds`.
 - `LakeEnvironment.cpp` — построение мира: рельеф (без Landscape), мостки, лодки, кладки, колья, лагерь, свет, звуки; коряги и валежник (сухие деревья `SM_PV_Snag_*` по `LakeMap::Snags`) и кувшинки по гнёздам `LakeMap` (они плавают, Biome Core их не ставит). Леса, кусты, тростник и травы — в уровне (`LakeVegetation`, `Tools/BuildLakeBiomes.py`). На уровне с Landscape и Water (`/Game/Maps/Lake`) свой рельеф и плоскость воды не строит.
 - `LakeBiomes.h/.cpp` — `ULakeBiomeLibrary`: какой биом где (`BiomeAt`, правила по `LakeMap`), карты биомов для Biome Core, запекание растений, запись свойств блюпринтов Biome Core текстом.
 - `LakeLevel.h/.cpp` — инструмент редактора `ULakeLevelLibrary` для `Tools/BuildLakeLevel.py`: Landscape из `LakeMap`, контур берега, озеро и реки Water, замер прорезки; `RebuildLandWithoutBrush()` ставит по дизайну всю землю, включая дно (кисть Water давала ровный профиль от берега).

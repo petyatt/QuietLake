@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "LakeTestCommon.h"
+#include "LakeBottom.h"
+#include "Engine/StaticMesh.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeWeatherMoodTest, "QuietLake.Fishing.WeatherMood", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLakeWeatherMoodTest::RunTest(const FString& Parameters)
@@ -462,6 +464,108 @@ bool FLakeWavesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Crests stay waves (no loops)"), W.Steepness <= 0.5f && W.Amplitude * 2 * PI / W.WaveLength < 0.4f);
     // Without a Water lake (the procedural world) the surface is the still level.
     TestEqual(TEXT("No Water lake: flat"), ULakeWaves::SurfaceAt(nullptr, FVector2D(0, 0)), LakeFish::SurfaceZ);
+    return true;
+}
+
+// The underwater beds: what ALakeEnvironment turns into HISM groups on the lake bed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeBottomBedsTest, "QuietLake.World.BottomBeds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeBottomBedsTest::RunTest(const FString& Parameters)
+{
+    const TArray<FLakeBottomGroup>& Groups = LakeBottom::DefaultLayout();
+    // How steep the floor is under a plant/prop, in cm of fall per 80 cm: the beds must not sit on
+    // a scarp (the flat base would float on one side and sink on the other).
+    auto Slope = [](const FVector2D& P)
+    {
+        const float Dx = FMath::Abs(LakeMap::Ground(P.X + 40.0f, P.Y) - LakeMap::Ground(P.X - 40.0f, P.Y));
+        const float Dy = FMath::Abs(LakeMap::Ground(P.X, P.Y + 40.0f) - LakeMap::Ground(P.X, P.Y - 40.0f));
+        return FMath::Max(Dx, Dy);
+    };
+    int32 Total = 0, Tall = 0, NonEmpty = 0;
+    bool bPlacement = true, bMeshes = true, bTallDepth = true, bTops = true, bSlope = true, bReach = true;
+    for (const FLakeBottomGroup& Group : Groups)
+    {
+        UStaticMesh* Mesh = Group.MeshPath ? LoadObject<UStaticMesh>(nullptr, Group.MeshPath) : nullptr;
+        if (!Mesh)
+        {
+            AddError(FString::Printf(TEXT("Missing bed mesh: %s"), Group.MeshPath ? Group.MeshPath : TEXT("<null>")));
+            bMeshes = false;
+        }
+        const float MeshHeight = Mesh ? 2.0f * Mesh->GetBounds().BoxExtent.Z : 0.0f;
+        if (Group.Instances.Num() > 0 && Group.MeshPath && FString(Group.MeshPath).Contains(TEXT("/Weeds/"))) ++NonEmpty;
+        Total += Group.Instances.Num();
+        const bool bTallMesh = Group.MeshPath && FString(Group.MeshPath).Contains(TEXT("Tall"));
+        for (const FTransform& Instance : Group.Instances)
+        {
+            const FVector P = Instance.GetLocation();
+            const float Depth = LakeMap::SurfaceZ - P.Z;
+            if (!LakeMap::IsWater(P.X, P.Y) || Depth < 25.0f || Depth > 260.0f
+                || FMath::Abs(P.Z - LakeMap::Ground(P.X, P.Y)) > 10.0f
+                || LakeMap::SpotAmount(FVector2D(P.X, P.Y)) > 0.2f)
+            {
+                AddError(FString::Printf(TEXT("Bad bed instance at %s depth %.0f"), *P.ToString(), Depth));
+                bPlacement = false;
+            }
+            if (Slope(FVector2D(P.X, P.Y)) > 15.0f)
+            {
+                AddError(FString::Printf(TEXT("Bed instance on a scarp at %s: slope %.0f cm"), *P.ToString(), Slope(FVector2D(P.X, P.Y))));
+                bSlope = false;
+            }
+            const float Top = P.Z + MeshHeight * Instance.GetScale3D().Z;
+            if (Top > LakeMap::SurfaceZ + 6.0f)
+            {
+                AddError(FString::Printf(TEXT("Bed plant pokes out of the water at %s: top %.0f cm above the surface"), *P.ToString(), Top - LakeMap::SurfaceZ));
+                bTops = false;
+            }
+            if (bTallMesh)
+            {
+                ++Tall;
+                if (Depth < 60.0f || Depth > 150.0f) bTallDepth = false;
+                if (Top < LakeMap::SurfaceZ - 35.0f) bReach = false;
+            }
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Bed layout: %d groups (%d non-empty), %d instances, %d tall"), Groups.Num(), NonEmpty, Total, Tall));
+    TestTrue(TEXT("Every bed mesh loads"), bMeshes);
+    TestTrue(TEXT("Every instance lies on the lake floor, 25-260 cm deep, clear of the fishing spots"), bPlacement);
+    TestTrue(TEXT("All eight species groups grow"), NonEmpty == 8);
+    TestTrue(TEXT("The beds hold 2400-9000 instances"), Total >= 2400 && Total <= 9000);
+    TestTrue(TEXT("Tall weeds grow in 60-150 cm of water"), bTallDepth && Tall >= 300);
+    TestTrue(TEXT("Tall weeds reach the surface but do not poke out"), bReach && bTops);
+    TestTrue(TEXT("Nothing stands on the steep scarps"), bSlope);
+
+    // Bottom litter (Task 6): pebbles, sunken wood, shells and crayfish on the floor.
+    int32 Pebbles = 0, Wood = 0, Shells = 0, Crayfish = 0;
+    for (const FLakeBottomGroup& Group : Groups)
+    {
+        const FString Path = Group.MeshPath ? Group.MeshPath : TEXT("");
+        if (Path.Contains(TEXT("SM_Pebble"))) Pebbles += Group.Instances.Num();
+        if (Path.Contains(TEXT("SM_BottomLog")) || Path.Contains(TEXT("SM_BottomBranch"))) Wood += Group.Instances.Num();
+        if (Path.Contains(TEXT("SM_BottomShell"))) Shells += Group.Instances.Num();
+        if (Path.Contains(TEXT("SM_BottomCrayfish"))) Crayfish += Group.Instances.Num();
+    }
+    AddInfo(FString::Printf(TEXT("Bottom litter: pebbles %d, wood %d, shells %d, crayfish %d"), Pebbles, Wood, Shells, Crayfish));
+    TestTrue(TEXT("Pebbles scatter over the shallows"), Pebbles >= 250);
+    TestTrue(TEXT("Sunken logs and branches lie on the bed"), Wood >= 40 && Wood <= 200);
+    TestTrue(TEXT("Shells and crayfish are rare"), Shells >= 10 && Shells <= 80 && Crayfish >= 5 && Crayfish <= 30);
+
+    // The same seed gives the same layout, down to where each group starts and ends.
+    TArray<FLakeBottomGroup> Again;
+    FRandomStream Same(29112026);
+    LakeBottom::BuildLayout(Same, Again);
+    bool bSame = Again.Num() == Groups.Num();
+    int32 AgainTotal = 0;
+    for (int32 Index = 0; Index < Again.Num() && Index < Groups.Num(); ++Index)
+    {
+        AgainTotal += Again[Index].Instances.Num();
+        bSame &= Again[Index].Instances.Num() == Groups[Index].Instances.Num();
+        bSame &= Again[Index].MeshPath == Groups[Index].MeshPath;
+        if (Again[Index].Instances.Num() > 0 && Groups[Index].Instances.Num() > 0)
+        {
+            bSame &= Again[Index].Instances[0].Equals(Groups[Index].Instances[0], 0.01f);
+            bSame &= Again[Index].Instances.Last().Equals(Groups[Index].Instances.Last(), 0.01f);
+        }
+    }
+    TestTrue(TEXT("The beds are deterministic"), bSame && AgainTotal == Total);
     return true;
 }
 

@@ -1,5 +1,6 @@
 #include "LakeGame.h"
 #include "LakeMap.h"
+#include "LakeBottom.h"
 #include "LakeVillage.h"
 #include "Components/BoxComponent.h"
 #include "LakeWeather.h"
@@ -210,6 +211,19 @@ void ALakeEnvironment::BeginPlay()
     AddCampBed(TEXT("/Game/Bottom/SM_BottomLog.SM_BottomLog"), CampLogs);
     UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_CAMP_BED weeds %d, pebbles %d, logs %d"),
         CampWeeds.Num(), CampPebbles.Num(), CampLogs.Num());
+
+    // The underwater beds of the whole lake: submerged plants (and, later, the bottom litter) laid
+    // out deterministically by LakeBottom, then drawn as one instanced component per mesh.
+    {
+        const TArray<FLakeBottomGroup>& Beds = LakeBottom::DefaultLayout();
+        int32 BedInstances = 0;
+        for (const FLakeBottomGroup& BedGroup : Beds)
+        {
+            AddCampBed(BedGroup.MeshPath, BedGroup.Instances);
+            BedInstances += BedGroup.Instances.Num();
+        }
+        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_BOTTOM_BEDS groups %d, instances %d"), Beds.Num(), BedInstances);
+    }
 
     // The lake level (/Game/Maps/Lake, Tools/BuildLakeLevel.py) brings its own ground and water: a
     // Landscape and the engine Water lake and streams. Then the terrain mesh and the water slab are

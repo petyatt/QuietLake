@@ -11,7 +11,8 @@ import unreal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = '/Game/Plants/Weeds'
-PARTS = ['Weed_Ribbon', 'Weed_Grass', 'Weed_Elodea', 'Weed_Pondweed', 'Weed_Hornwort', 'Weed_Chara']
+PARTS = ['Weed_Ribbon', 'Weed_Grass', 'Weed_Elodea', 'Weed_Pondweed', 'Weed_Hornwort', 'Weed_Chara',
+         'Weed_RibbonTall', 'Weed_PondweedTall']
 only = [n for n in os.environ.get('QUIETLAKE_WEEDS', '').split(',') if n]
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 lib = unreal.MaterialEditingLibrary
