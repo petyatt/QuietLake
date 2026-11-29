@@ -5,4 +5,4 @@ if ($Mode -eq 'Host') { $destination += '?listen' }
 if ($Mode -eq 'Join') { $destination = $Address }
 # Solo uses the resolution and window mode from the in-game settings; two local players need windows.
 $window = if ($Mode -eq 'Solo') { @() } else { @('-windowed', '-ResX=1280', '-ResY=720') }
-& 'F:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe' $projectFile $destination -game @window
+& 'C:\Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe' $projectFile $destination -game @window

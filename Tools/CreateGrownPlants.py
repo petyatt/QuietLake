@@ -10,7 +10,8 @@ differ by the growers' RandomSeed (the PCG nodes' own seed does not change the p
 grow: the game lays them from the bank into the water. Every graph exports a static
 Nanite mesh SM_PV_<Name> with trunk collision into /Game/Plants/PV, the kind PCG Biome Core places.
 The export itself is in the editor only: open the graph and press Ctrl+E (Tools/ExportGrownPlants.py
-opens them all). Then Tools/TunePlantMaterials.py gives the birches and alders their bark.
+opens them all). Then Tools/TunePlantMaterials.py gives birches and alders their bark, and
+Tools/ApplyTreeWind.py reapplies the weather-driven materials to the living trees.
 QUIETLAKE_PLANTS=Pine_B,Alder_A remakes only those graphs. Log: Saved/CreateGrownPlants.txt.
 """
 import os

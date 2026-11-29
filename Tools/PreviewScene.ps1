@@ -4,7 +4,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$enginePath = 'F:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe'
+$enginePath = 'C:\Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe'
 if ($View.Contains('"')) { throw 'View must not contain quotes.' }
 $safeName = $View -replace '[^\p{L}\p{N}_-]', '_'
 $logPath = Join-Path $projectRoot ('Saved\Logs\Scene_' + $safeName + '.log')

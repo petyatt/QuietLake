@@ -24,9 +24,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path $PSScriptRoot -Parent
 $Uproject = Join-Path $ProjectRoot 'QuietLake.uproject'
-$Engine = 'F:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe'
-$EngineCmd = 'F:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
-$BuildBat = 'F:\UE_5.8\Engine\Build\BatchFiles\Build.bat'
+$Engine = 'C:\Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe'
+$EngineCmd = 'C:\Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+$BuildBat = 'C:\Games\UE_5.9\Engine\Build\BatchFiles\Build.bat'
 $ToolsUrl = 'C:/Fish/Tools/'
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 if ([string]::IsNullOrEmpty($LogRoot)) {

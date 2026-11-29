@@ -1,6 +1,6 @@
 # «Тихое озеро» (QuietLake) — памятка для Claude
 
-Сетевая игра про рыбалку с поплавочной удочкой на UE 5.8. Почти всё мира создаётся из C++ при запуске
+Сетевая игра про рыбалку с поплавочной удочкой на UE 5.9. Почти всё мира создаётся из C++ при запуске
 (рельеф, растения, предметы, рыбы), ассеты генерируются скриптами из `Tools/`.
 Как играть и что проверено — [README.md](README.md); как устроен мир и механики — [WORLD.md](WORLD.md).
 
@@ -29,7 +29,7 @@
 
 ## Пути
 
-- Проект: `C:\Fish`, движок: `F:\UE_5.8`, Blender: `F:\Programm Files\blender.exe`.
+- Проект: `C:\Fish`, движок: `C:\Games\UE_5.9`, Blender: `F:\Programm Files\blender.exe`.
 - Shell — Git Bash на Windows: для `Build.bat` нужен `MSYS_NO_PATHCONV=1`.
 - Правки, которые трудно сделать через Edit, удобно писать `.py`-скриптом в scratchpad и запускать
   `python file.py` (heredoc с кавычками в Bash часто ломается).
@@ -39,7 +39,7 @@
 Сборка (редактор нужно закрыть, иначе DLL занята):
 
 ```bash
-MSYS_NO_PATHCONV=1 "/f/UE_5.8/Engine/Build/BatchFiles/Build.bat" QuietLakeEditor Win64 Development "-Project=C:/Fish/QuietLake.uproject" -WaitMutex
+MSYS_NO_PATHCONV=1 "/c/Games/UE_5.9/Engine/Build/BatchFiles/Build.bat" QuietLakeEditor Win64 Development "-Project=C:/Fish/QuietLake.uproject" -WaitMutex
 ```
 
 Мир целиком — один сценарий (сборка → уровень → вода → биомы → проверки; логи в `Saved/Logs/WorldBuild_<дата-время>/`, шаг без ожидаемых строк в логе валит сборку):
@@ -58,7 +58,7 @@ powershell -ExecutionPolicy Bypass -File Tools/WorldBuild.ps1 -SkipBuild -NoBiom
 результат — строки `Test Completed` в `Saved/Logs/QuietLake.log`. Запускать дважды: часть тестов случайна.
 
 ```bash
-"/f/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" C:/Fish/QuietLake.uproject -ExecCmds="Automation RunTests QuietLake;Quit" -unattended -nopause -nosplash -NullRHI
+"/c/Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" C:/Fish/QuietLake.uproject -ExecCmds="Automation RunTests QuietLake;Quit" -unattended -nopause -nosplash -NullRHI
 ```
 
 Сетевой тест (сервер и два клиента) — через инструмент PowerShell, без `-ExecutionPolicy Bypass`:
@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File Tools/WorldBuild.ps1 -SkipBuild -NoBiom
 в лог и закрывают игру (`MSYS_NO_PATHCONV=1` обязателен, иначе Git Bash испортит путь карты). Карта игры — `/Game/Maps/Lake` (Landscape и движковая Water, ветка `experiment/landscape-water`); со старой `/Engine/Maps/Entry` мир, как прежде, целиком строится кодом:
 
 ```bash
-MSYS_NO_PATHCONV=1 "/f/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe" C:/Fish/QuietLake.uproject /Game/Maps/Lake -game -windowed -ResX=1280 -ResY=720 -LandPreview -nosound -log=Land.log
+MSYS_NO_PATHCONV=1 "/c/Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe" C:/Fish/QuietLake.uproject /Game/Maps/Lake -game -windowed -ResX=1280 -ResY=720 -LandPreview -nosound -log=Land.log
 ```
 
 | Флаг | Что показывает | Где код |

@@ -19,7 +19,6 @@
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
-#include "DynamicWindData.h"
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -971,7 +970,9 @@ void ALakeEnvironment::BeginPlay()
                 }
         }
         FTimerHandle CameraTimer, CaptureTimer, ExitTimer;
-        GetWorldTimerManager().SetTimer(CameraTimer, [this, Eye, View, SceneView]() mutable
+        float PreviewWind = -1.0f;
+        FParse::Value(FCommandLine::Get(), TEXT("SceneWind="), PreviewWind);
+        GetWorldTimerManager().SetTimer(CameraTimer, [this, Eye, View, SceneView, PreviewWind]() mutable
         {
             if (ALakeWeather* Weather = ALakeWeather::Get(GetWorld()))
             {
@@ -995,6 +996,11 @@ void ALakeEnvironment::BeginPlay()
                     View = MoonDir.Rotation();
                     View.Pitch -= 12;
                 }
+                if (PreviewWind >= 0.0f)
+                {
+                    Clear.Wind = FMath::Clamp(PreviewWind, 0.0f, 1.0f);
+                    Weather->SetWeatherNow(Clear);
+                }
             }
             if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
             {
@@ -1006,7 +1012,8 @@ void ALakeEnvironment::BeginPlay()
                 Cam->GetCameraComponent()->SetFieldOfView(60); PC->SetViewTarget(Cam);
             }
         }, 0.2f, false);
-        const FString File = TEXT("Scene_") + FPaths::MakeValidFileName(SceneView) + TEXT(".png");
+        const FString WindSuffix = PreviewWind >= 0.0f ? FString::Printf(TEXT("_Wind%.2f"), PreviewWind) : FString();
+        const FString File = TEXT("Scene_") + FPaths::MakeValidFileName(SceneView) + WindSuffix + TEXT(".png");
         GetWorldTimerManager().SetTimer(CaptureTimer, [File]
         {
             FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / File, false, false);
