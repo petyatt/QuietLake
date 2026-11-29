@@ -34,6 +34,20 @@
 - Правки, которые трудно сделать через Edit, удобно писать `.py`-скриптом в scratchpad и запускать
   `python file.py` (heredoc с кавычками в Bash часто ломается).
 
+## MCP (редактор через Unreal MCP)
+
+В движок 5.9 встроен Unreal MCP (плагин `ModelContextProtocol`, все наборы инструментов —
+`AllToolsets`): сервер слушает `http://127.0.0.1:8000/mcp`, к нему подключается DSH-клиент
+`@local/dsh-unreal-mcp` (бандл `Tools/DshPlugins/unreal-mcp`, не отслеживается git).
+Поднимается сам при каждом запуске редактора: `bAutoStartServer=True` в
+`Config/DefaultEditorPerProjectUserSettings.ini`, плюс `OpenEditor.cmd` передаёт
+`-ModelContextProtocolStartServer`. Руками: консольная команда `ModelContextProtocol.StartServer`,
+флаги `-ModelContextProtocolStartServer`, `-ModelContextProtocolPort=<порт>`.
+Пока редактор занят длинной задачей (загрузка уровня, шейдеры, сборка), инструменты отвечают
+«running a slow task» — повторить вызов после её окончания. В режиме `-game` сервер тоже стартует:
+не держать редактор и игру открытыми одновременно — второй экземпляр не займёт порт 8000.
+Перед сборкой проекта редактор нужно закрыть: MCP-сервер живёт в редакторе и с закрытием гаснет.
+
 ## Сборка, тесты, превью
 
 Сборка (редактор нужно закрыть, иначе DLL занята):
