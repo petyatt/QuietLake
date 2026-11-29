@@ -4,6 +4,7 @@
 #include "Components/BoxComponent.h"
 #include "LakeWeather.h"
 #include "LandscapeProxy.h"
+#include "Engine/CollisionProfile.h"
 #include "LandscapeComponent.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "WaterBodyActor.h"
@@ -154,6 +155,62 @@ void ALakeEnvironment::BeginPlay()
     const FBox2D LakeBox = LakeMap::LakeBounds();
     UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_BUILD map %.1f s"), FPlatformTime::Seconds() - BuildStart);
 
+    // Dress the flanks of the camp shallows, leaving an open casting lane down the middle.
+    const FVector2D CampSide(-StartFacing.Y, StartFacing.X);
+    auto AddCampBed = [&](const TCHAR* Asset, const TArray<FTransform>& Instances)
+    {
+        UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Asset);
+        if (!Mesh || Instances.IsEmpty()) return;
+        auto* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+        Component->SetupAttachment(RootComponent);
+        Component->SetStaticMesh(Mesh);
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetCastShadow(false);
+        Component->SetCullDistances(6500, 8500);
+        AddInstanceComponent(Component);
+        Component->RegisterComponent();
+        Component->AddInstances(Instances, false, true);
+    };
+    FRandomStream CampBedRandom(291126);
+    TArray<FTransform> CampWeeds;
+    TArray<FTransform> CampPebbles;
+    TArray<FTransform> CampLogs;
+    auto BedPoint = [&](float Offshore, float Along)
+    {
+        const FVector2D P = Start + StartFacing * Offshore + CampSide * Along;
+        return FVector(P, Ground(P));
+    };
+    auto ScatterBedPatch = [&](TArray<FTransform>& Instances, float Offshore, float Along, int32 Count,
+        float Radius, float MinDepth, float MaxDepth, float MinScale, float MaxScale)
+    {
+        for (int32 Index = 0; Index < Count; ++Index)
+        {
+            const float Angle = CampBedRandom.FRandRange(0.0f, 2.0f * PI);
+            const float Offset = Radius * FMath::Sqrt(CampBedRandom.FRand());
+            const FVector Position = BedPoint(Offshore + FMath::Cos(Angle) * Offset, Along + FMath::Sin(Angle) * Offset);
+            const float Depth = LakeMap::SurfaceZ - Position.Z;
+            if (Depth < MinDepth || Depth > MaxDepth) continue;
+            const float Scale = CampBedRandom.FRandRange(MinScale, MaxScale);
+            Instances.Emplace(FRotator(0, CampBedRandom.FRandRange(0.0f, 360.0f), 0), Position - FVector(0, 0, 5), FVector(Scale));
+        }
+    };
+    ScatterBedPatch(CampWeeds, 620, -480, 13, 160, 90, 320, 0.55f, 0.90f);
+    ScatterBedPatch(CampWeeds, 890, -680, 10, 140, 90, 320, 0.55f, 0.90f);
+    ScatterBedPatch(CampWeeds, 720, 510, 15, 180, 90, 320, 0.55f, 0.90f);
+    ScatterBedPatch(CampWeeds, 1050, 690, 9, 150, 90, 320, 0.55f, 0.90f);
+    ScatterBedPatch(CampPebbles, 530, -290, 12, 125, 35, 300, 0.35f, 0.75f);
+    ScatterBedPatch(CampPebbles, 840, 290, 16, 150, 35, 300, 0.35f, 0.75f);
+    const FVector LogPosition = BedPoint(790, -570);
+    if (LakeMap::SurfaceZ - LogPosition.Z >= 90)
+    {
+        CampLogs.Emplace(FRotator(0, YawOf(CampSide) - 15, 0), LogPosition - FVector(0, 0, 8), FVector(0.65f));
+    }
+    AddCampBed(TEXT("/Game/Plants/Weeds/SM_Weed_Ribbon.SM_Weed_Ribbon"), CampWeeds);
+    AddCampBed(TEXT("/Game/Bottom/SM_Pebble_FlatOval.SM_Pebble_FlatOval"), CampPebbles);
+    AddCampBed(TEXT("/Game/Bottom/SM_BottomLog.SM_BottomLog"), CampLogs);
+    UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_CAMP_BED weeds %d, pebbles %d, logs %d"),
+        CampWeeds.Num(), CampPebbles.Num(), CampLogs.Num());
+
     // The lake level (/Game/Maps/Lake, Tools/BuildLakeLevel.py) brings its own ground and water: a
     // Landscape and the engine Water lake and streams. Then the terrain mesh and the water slab are
     // not built; the distant ring of hills still is.
@@ -272,6 +329,7 @@ void ALakeEnvironment::BeginPlay()
                 Skirt(0, 0, 1, 0, NX); Skirt(0, NY, 1, 0, NX); Skirt(0, 0, 0, 1, NY); Skirt(NX, 0, 0, 1, NY);
                 auto* Terrain = NewObject<UProceduralMeshComponent>(this);
                 Terrain->SetupAttachment(RootComponent);
+                Terrain->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
                 Terrain->bUseAsyncCooking = !ReplaceLandscape;
                 Terrain->RegisterComponent();
                 AddInstanceComponent(Terrain);
@@ -279,6 +337,7 @@ void ALakeEnvironment::BeginPlay()
                 Terrain->SetMaterial(0, TerrainMaterial);
                 ++Chunks;
                 Vertices1 += Verts.Num();
+                return Terrain;
             };
         if (bLevelGround)
         {
@@ -291,7 +350,18 @@ void ALakeEnvironment::BeginPlay()
                     const float Width = Tile->ComponentSizeQuads * Tile->GetComponentScale().X;
                     const FVector2D Min(Origin);
                     if (!LakeMap::BedPatchesIntersect(FBox2D(Min, Min + FVector2D(Width, Width)))) continue;
-                    BuildChunk(Origin.X, Origin.Y, Width, Width, true);
+                    auto* Replacement = BuildChunk(Origin.X, Origin.Y, Width, Width, true);
+                    const FVector2D Probe = Min + FVector2D(Width * 0.5);
+                    const float Height = Ground(Probe);
+                    FHitResult Hit;
+                    if (!Replacement->LineTraceComponent(Hit, FVector(Probe, Height + 250),
+                            FVector(Probe, Height - 250), FCollisionQueryParams(SCENE_QUERY_STAT(LakeTerrainReplacement))))
+                    {
+                        // Leave the landscape intact if the runtime mesh has no usable collision.
+                        Replacement->DestroyComponent();
+                        UE_LOG(LogTemp, Warning, TEXT("Keeping lake landscape tile at %s because replacement collision is unavailable"), *Min.ToString());
+                        continue;
+                    }
                     Tile->SetVisibility(false);
                     if (auto* OldBed = Tile->GetCollisionComponent()) OldBed->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 }
