@@ -3,6 +3,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "LakeBiomes.generated.h"
 
+class UPCGComponent;
+
 /**
  * Where what grows round the lake, for PCG Biome Core (Tools/BuildLakeBiomes.py). LakeMap decides the
  * biome of every point (BiomeAt): forest kinds by height, shade and water, the forest edge, the
@@ -52,6 +54,10 @@ public:
      *  caches. Returns the new actor. */
     UFUNCTION(BlueprintCallable, Category = "Lake|Biomes")
     static AActor* BakeInstances(AActor* Source, const FString& Label);
+
+    /** Generates a PCG component from Python: 5.9 no longer exports GenerateLocal to scripting. */
+    UFUNCTION(BlueprintCallable, Category = "Lake|Biomes")
+    static void GeneratePCGComponent(UPCGComponent* Component, bool bForce);
 
     /** A PCG graph instance asset at PackagePath (created or reused) running Graph, whose parameters the
      *  PCG parameter helpers can then override (Biome Core point generators with their own density). */

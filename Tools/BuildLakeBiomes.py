@@ -383,11 +383,11 @@ def tick(delta):
             state.update(core=core, textures=textures, step=3, frames=0)
         elif step == 3 and frames > 30:
             for actor in state['textures']:
-                actor.get_editor_property('PCG_LocalBiomeCore').generate_local(True)
+                BL.generate_pcg_component(actor.get_editor_property('PCG_LocalBiomeCore'), True)
             log('texture actors generating')
             state.update(step=4, frames=0)
         elif step == 4 and frames > 300:
-            state['core'].get_editor_property('BiomeCore').generate_local(True)
+            BL.generate_pcg_component(state['core'].get_editor_property('BiomeCore'), True)
             log('core generating')
             state.update(step=5, frames=0, counts=None, still=0)
         elif step == 5 and frames % 60 == 0:
@@ -412,8 +412,10 @@ def tick(delta):
                     if a.get_actor_label() == 'LakeVegetation':
                         actors.destroy_actor(a)
                 baked = BL.bake_instances(state['core'], 'LakeVegetation')
-                n = sum(c.get_instance_count() for c in baked.get_components_by_class(unreal.InstancedStaticMeshComponent))
-                log('baked %d instances into LakeVegetation (%d meshes)' % (n, len(baked.get_components_by_class(unreal.InstancedStaticMeshComponent))))
+                statics = baked.get_components_by_class(unreal.InstancedStaticMeshComponent)
+                winds = baked.get_components_by_class(unreal.InstancedSkinnedMeshComponent)
+                n = sum(c.get_instance_count() for c in statics) + sum(c.get_instance_count() for c in winds)
+                log('baked %d instances into LakeVegetation (%d static meshes, %d wind trees)' % (n, len(statics), len(winds)))
                 if n != total:
                     raise RuntimeError('baked %d of %d instances' % (n, total))
                 for a in biome_actors():

@@ -1063,8 +1063,11 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         {
             FDynamicWindParameters P;
             P.WindDirection = WindDir;
-            P.WindSpeed = 6.0f + 40.0f * W.Wind;
-            P.WindAmplitude = 0.1f + 2.4f * W.Wind;
+            // Physical wind in m/s, the same scale the water and Dynamic Wind presets use. The curve lifts
+            // light and moderate weather (the lake mostly runs below 0.5) without turning storms into
+            // something the trees cannot survive: 0.3 -> 4.9 m/s, 0.6 -> 8.6, 1.0 -> 12.
+            P.WindSpeed = (18.0f - 6.0f * W.Wind) * W.Wind;
+            P.WindAmplitude = 1.0f;
             DynamicWind->ProcessEvent(Update, &P);
         }
     // The ground gets wet in the rain and dries slowly afterwards.

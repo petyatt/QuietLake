@@ -1,6 +1,7 @@
 #include "LakeGame.h"
 #include "LakeMap.h"
 #include "LakeBottom.h"
+#include "LakeWindTest.h"
 #include "LakeVillage.h"
 #include "Components/BoxComponent.h"
 #include "LakeWeather.h"
@@ -1053,6 +1054,46 @@ void ALakeEnvironment::BeginPlay()
                     View = FRotator(-8, YawOf(-Spot.Outward), 0);
                 }
         }
+        // Dynamic Wind spike: three instanced skinned birches in front of the camera.
+        // Spawn during BeginPlay (not from the timer) so component changes don't land post-tick.
+        if (FParse::Param(FCommandLine::Get(), TEXT("WindTest")))
+        {
+            FRotator SpotRot = View;
+            SpotRot.Pitch = 0;
+            FVector Anchor = Eye + View.Vector() * 1200.0f;
+            bool bDry = false;
+            for (float Dist = 1600.0f; Dist >= 400.0f; Dist -= 100.0f)
+            {
+                const FVector2D P(Eye + View.Vector() * Dist);
+                if (Ground(P) > LakeMap::SurfaceZ + 20.0f)
+                {
+                    Anchor = FVector(P, Ground(P));
+                    bDry = true;
+                    break;
+                }
+            }
+            const FVector Right = FRotationMatrix(SpotRot).GetUnitAxis(EAxis::Y);
+            TArray<FTransform> Spots;
+            for (int32 Index = -1; Index <= 1; ++Index)
+            {
+                const FVector2D P(Anchor + Right * (Index * 600.0f));
+                Spots.Add(FTransform(FRotator(0, SpotRot.Yaw + Index * 30.0f, 0),
+                    FVector(P, Ground(P) - 5.0f), FVector(1.0f)));
+            }
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_WIND_TEST anchor=X=%.0f Y=%.0f Z=%.0f dry=%d eye=X=%.0f Y=%.0f Z=%.0f"),
+                Anchor.X, Anchor.Y, Anchor.Z, bDry ? 1 : 0, Eye.X, Eye.Y, Eye.Z);
+            if (ALakeWindTest* Test = GetWorld()->SpawnActor<ALakeWindTest>(Anchor, SpotRot))
+                Test->Setup(Spots);
+            for (int32 Shot = 0; Shot < 4; ++Shot)
+            {
+                FTimerHandle ShotTimer;
+                const FString ShotFile = FString::Printf(TEXT("WindTest_%d.png"), Shot);
+                GetWorldTimerManager().SetTimer(ShotTimer, [ShotFile]
+                {
+                    FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / ShotFile, false, false);
+                }, 6.0f + Shot * 0.5f, false);
+            }
+        }
         FTimerHandle CameraTimer, CaptureTimer, ExitTimer;
         float PreviewWind = -1.0f;
         FParse::Value(FCommandLine::Get(), TEXT("SceneWind="), PreviewWind);
@@ -1097,14 +1138,27 @@ void ALakeEnvironment::BeginPlay()
             }
         }, 0.2f, false);
         const FString WindSuffix = PreviewWind >= 0.0f ? FString::Printf(TEXT("_Wind%.2f"), PreviewWind) : FString();
-        const FString File = TEXT("Scene_") + FPaths::MakeValidFileName(SceneView) + WindSuffix + TEXT(".png");
-        GetWorldTimerManager().SetTimer(CaptureTimer, [File]
+        const FString Base = TEXT("Scene_") + FPaths::MakeValidFileName(SceneView) + WindSuffix;
+        int32 ShotCount = 1;
+        FParse::Value(FCommandLine::Get(), TEXT("SceneShots="), ShotCount);
+        ShotCount = FMath::Clamp(ShotCount, 1, 99);
+        float ShotGap = 3.0f;
+        FParse::Value(FCommandLine::Get(), TEXT("SceneShotGap="), ShotGap);
+        ShotGap = FMath::Max(ShotGap, 0.1f);
+        for (int32 Shot = 0; Shot < ShotCount; ++Shot)
         {
-            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / File, false, false);
-            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_PREVIEW %s frame=%.1f ms"), *File, FApp::GetDeltaTime() * 1000);
-        }, 8.0f, false);
+            const FString File = ShotCount > 1 ? FString::Printf(TEXT("%s_s%d.png"), *Base, Shot + 1) : Base + TEXT(".png");
+            FTimerHandle Capture;
+            GetWorldTimerManager().SetTimer(Capture, [this, File]
+            {
+                FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / File, false, false);
+                const float PreviewWindNow = ALakeWeather::Get(GetWorld()) ? ALakeWeather::Get(GetWorld())->Current().Wind : -1.0f;
+                UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_PREVIEW %s frame=%.1f ms wind=%.2f"), *File, FApp::GetDeltaTime() * 1000, PreviewWindNow);
+            }, 8.0f + Shot * ShotGap, false);
+        }
+        CaptureTimer.Invalidate();
         if (!FParse::Param(FCommandLine::Get(), TEXT("PreviewStay")))
-            GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, 9.0f, false);
+            GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, 8.0f + (ShotCount - 1) * ShotGap + 1.0f, false);
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_CAMERA %s eye=%s view=%s"), *SceneView, *Eye.ToCompactString(), *View.ToCompactString());
     }
     // Reproducible visual check; only enabled by an explicit command-line switch.

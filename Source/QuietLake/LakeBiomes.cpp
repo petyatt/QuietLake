@@ -2,6 +2,9 @@
 #include "LakeMap.h"
 #include "Async/ParallelFor.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
+#include "Animation/TransformProviderData.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -10,6 +13,7 @@
 #include "ImageUtils.h"
 #include "Misc/FileHelper.h"
 #include "PCGGraph.h"
+#include "PCGComponent.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
@@ -287,6 +291,39 @@ FString ULakeBiomeLibrary::BuildBiomeMap(const FString& PackagePath, FVector4 Re
 #endif
 }
 
+#if WITH_EDITOR
+namespace
+{
+    struct FTreeWindSpecies
+    {
+        const TCHAR* MeshSuffix;
+        const TCHAR* DataAsset;
+    };
+
+    const FTreeWindSpecies* FindTreeWindSpecies(const FString& MeshName)
+    {
+        static const FTreeWindSpecies Species[] =
+        {
+            {TEXT("Alder_A"), TEXT("DA_Wind_Alder")},
+            {TEXT("Birch_A"), TEXT("DA_Wind_Birch")},
+            {TEXT("Birch_B"), TEXT("DA_Wind_BirchB")},
+            {TEXT("Pine_A"), TEXT("DA_Wind_PineA")},
+            {TEXT("Pine_B"), TEXT("DA_Wind_PineB")},
+            {TEXT("Spruce_A"), TEXT("DA_Wind_SpruceA")},
+            {TEXT("Spruce_B"), TEXT("DA_Wind_SpruceB")},
+        };
+        for (const FTreeWindSpecies& Entry : Species)
+            if (MeshName == FString::Printf(TEXT("SM_PV_%s"), Entry.MeshSuffix)) return &Entry;
+        return nullptr;
+    }
+}
+#endif
+
+void ULakeBiomeLibrary::GeneratePCGComponent(UPCGComponent* Component, bool bForce)
+{
+    if (Component) Component->GenerateLocal(bForce);
+}
+
 AActor* ULakeBiomeLibrary::BakeInstances(AActor* Source, const FString& Label)
 {
 #if WITH_EDITOR
@@ -302,11 +339,61 @@ AActor* ULakeBiomeLibrary::BakeInstances(AActor* Source, const FString& Label)
     Root->RegisterComponent();
     // One component per mesh and settings: Biome Core spreads a mesh over several components.
     TMap<FString, UHierarchicalInstancedStaticMeshComponent*> Groups;
+    TMap<FString, UInstancedSkinnedMeshComponent*> WindGroups;
+    int32 WindInstances = 0;
     TInlineComponentArray<UInstancedStaticMeshComponent*> Sources(Source);
     for (UInstancedStaticMeshComponent* From : Sources)
     {
         UStaticMesh* Mesh = From->GetStaticMesh();
         if (!Mesh || From->GetInstanceCount() == 0) continue;
+
+        // Trees get skeletal meshes with Dynamic Wind data instead of static instanced meshes.
+        if (const FTreeWindSpecies* Species = FindTreeWindSpecies(Mesh->GetName()))
+        {
+            const FString WindFolder = TEXT("/Game/Plants/PV/Wind/");
+            USkeletalMesh* WindMesh = LoadObject<USkeletalMesh>(nullptr,
+                *FString::Printf(TEXT("%sSK_PV_%s_Wind.SK_PV_%s_Wind"), *WindFolder, Species->MeshSuffix, Species->MeshSuffix));
+            UTransformProviderData* Provider = LoadObject<UTransformProviderData>(nullptr,
+                *FString::Printf(TEXT("%s%s.%s"), *WindFolder, Species->DataAsset, Species->DataAsset));
+            if (WindMesh && Provider)
+            {
+                UInstancedSkinnedMeshComponent*& Wind = WindGroups.FindOrAdd(Mesh->GetName());
+                if (!Wind)
+                {
+                    Wind = NewObject<UInstancedSkinnedMeshComponent>(Baked,
+                        *FString::Printf(TEXT("Wind_%s"), Species->MeshSuffix), RF_Transactional);
+                    Wind->SetMobility(EComponentMobility::Static);
+                    Wind->SetSkinnedAssetAndUpdate(WindMesh, false);
+                    const int32 Slots = FMath::Min(From->GetNumOverrideMaterials(), Wind->GetNumMaterials());
+                    for (int32 Slot = 0; Slot < Slots; ++Slot) Wind->SetMaterial(Slot, From->GetMaterial(Slot));
+                    Wind->SetCollisionProfileName(From->GetCollisionProfileName());
+                    Wind->SetCollisionEnabled(From->GetCollisionEnabled());
+                    Wind->SetCullDistances(From->InstanceStartCullDistance, From->InstanceEndCullDistance);
+                    Wind->SetCastShadow(From->CastShadow);
+                    Wind->bAffectDistanceFieldLighting = From->bAffectDistanceFieldLighting;
+                    Wind->bAffectDynamicIndirectLighting = From->bAffectDynamicIndirectLighting;
+                    Wind->SetTransformProvider(Provider);
+                    Wind->SetupAttachment(Root);
+                    Baked->AddInstanceComponent(Wind);
+                    Wind->RegisterComponent();
+                }
+                TArray<FTransform> Transforms;
+                Transforms.Reserve(From->GetInstanceCount());
+                for (int32 I = 0; I < From->GetInstanceCount(); ++I)
+                {
+                    FTransform T;
+                    From->GetInstanceTransform(I, T, true);
+                    Transforms.Add(T);
+                }
+                TArray<int32> Animations;
+                Animations.Init(0, Transforms.Num());
+                Wind->AddInstances(Transforms, Animations, false, true);
+                WindInstances += Transforms.Num();
+                continue;
+            }
+            UE_LOG(LogTemp, Warning, TEXT("QUIET_LAKE_BIOMES no dynamic wind assets for %s, keeping static mesh"), *Mesh->GetName());
+        }
+
         const FString Key = FString::Printf(TEXT("%s_%d_%d_%d_%d"), *Mesh->GetName(), (int32)From->GetCollisionEnabled(), From->InstanceEndCullDistance,
                                             From->CastShadow, From->bAffectDistanceFieldLighting);
         UHierarchicalInstancedStaticMeshComponent*& To = Groups.FindOrAdd(Key);
@@ -337,6 +424,7 @@ AActor* ULakeBiomeLibrary::BakeInstances(AActor* Source, const FString& Label)
         }
         To->AddInstances(Transforms, false, true);
     }
+    UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_BIOMES dynamic wind trees: %d components, %d instances"), WindGroups.Num(), WindInstances);
     Baked->MarkPackageDirty();
     return Baked;
 #else
