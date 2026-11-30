@@ -41,8 +41,8 @@ namespace
     /** Typical weathers with ranges for each value; the server rolls one and blends towards it. */
     struct FPreset { const TCHAR* Name; float Weight; FVector2f Cloud, Fog, Rain, Wind; bool bFoggy, bRainy; };
     const FPreset GPresets[] = {
-        { TEXT("Clear calm"),   1.2f, { 0.0f, 0.25f }, { 0.0f, 0.15f }, { 0, 0 },          { 0.0f, 0.12f }, false, false },
-        { TEXT("Clear breezy"), 1.0f, { 0.1f, 0.35f }, { 0.0f, 0.05f }, { 0, 0 },          { 0.25f, 0.5f }, false, false },
+        { TEXT("Clear calm"),   1.2f, { 0.0f, 0.25f }, { 0.0f, 0.08f }, { 0, 0 },          { 0.0f, 0.12f }, false, false },
+        { TEXT("Clear breezy"), 1.0f, { 0.1f, 0.35f }, { 0.0f, 0.03f }, { 0, 0 },          { 0.25f, 0.5f }, false, false },
         { TEXT("Cloudy"),       1.2f, { 0.45f, 0.7f }, { 0.0f, 0.2f },  { 0, 0 },          { 0.15f, 0.45f }, false, false },
         { TEXT("Overcast"),     0.9f, { 0.8f, 1.0f },  { 0.1f, 0.3f },  { 0, 0 },          { 0.1f, 0.4f }, false, false },
         { TEXT("Windy"),        0.5f, { 0.3f, 0.6f },  { 0.0f, 0.1f },  { 0, 0 },          { 0.6f, 0.9f }, false, false },
