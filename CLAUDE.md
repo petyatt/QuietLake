@@ -48,6 +48,40 @@
 не держать редактор и игру открытыми одновременно — второй экземпляр не займёт порт 8000.
 Перед сборкой проекта редактор нужно закрыть: MCP-сервер живёт в редакторе и с закрытием гаснет.
 
+### Быстрый цикл через MCP (проверено 30 ноября 2026)
+
+Пока редактор открыт, мелочи не требуют запуска `UnrealEditor-Cmd` или `-game`: инструменты зовутся
+`toolset_name` + короткое имя (`ConsoleToolset.ConsoleToolset` + `GetCVarValue`); полное имя вида
+`ConsoleToolset.ConsoleToolset.GetCVarValue` не находится. В DSH это инструменты `mcp__unreal__*`.
+
+- Консоль: `GetCVarValue(name)`, `SetCVarValue(name, value)`, `SearchCVars(name)` (пачкой отдаёт
+  значения и help, удобно смотреть дефолты движка), `RunConsoleCommand(command)` — Python через него
+  отклоняется. Пример: `GetCVarValue("r.Water.SingleLayer.Reflection")` → `3` (наш `[SystemSettings]`),
+  `SearchCVars("r.AVBOIT")` → Support 1, Nanite 1, NonNanite 0.
+- Python в редакторе: один раз `PythonScriptingTools.read_me()`, затем
+  `execute_python({script: {content, language: "Python"}})`; `print` уходит в `LogPython`, значение —
+  последним выражением; API искать `search_symbols`/`get_symbol`, а не писать по памяти. Пример:
+  `get_editor_world()` и `get_all_level_actors()` → `{"world": "Lake", "actors": 12, ...}` за секунду.
+  Это заменяет `-run=pythonscript` для разовых проверок (скрипты, вызывающие `quit_editor()`, так не
+  запускать).
+- Тесты: `AutomationTestToolset.AutomationTestToolset.DiscoverTests()` один раз за сессию,
+  `ListTests(nameFilter: "QuietLake")` → все 39, `RunTestsByFilter(filterExpression: "QuietLake.Prototype.Swimmer")`
+  → 2 успешно за 0,38 с. Полный набор — `RunTestsByFilter("QuietLake.")`. В редакторе RHI настоящий,
+  не `-NullRHI`: для итоговой проверки перед коммитом по-прежнему командлет.
+- Производительность: `PerfToolset.StatsToolset.GetFrameTimings()` (frame/game/render/RHI/GPU, мс),
+  `GetFrameTree(...)`, `GetStatCounters(groupName, false)`; CSV-профили читает `PerfToolset.CsvProfilerToolset`
+  (`TopStats`, `ReduceStat`, `ReadStatValues`) прямо из `Saved/Profiling/CSV`.
+- Снимок: `SceneCaptureToolset.SceneCaptureToolset.Capture(world, camera, mode, options)`, мир из
+  `ListWorlds` (`/Game/Maps/Lake.Lake`), камеру задавать вручную (`FinalImage`/`Lit`, 960×540).
+  **В этом окружении offscreen-кадр редактора приходит чёрным**, `ListViews` пуст — для визуальных
+  проверок остаются `Tools/PreviewScene.ps1` и `-ScenePreview` в `-game`.
+- Live Coding: `IsLiveCodingReady()` → true, `CompileLiveCoding()` собирает C++ без закрытия редактора —
+  для мелких правок; полная сборка и доки-проверки — как раньше, с закрытым редактором.
+- Акторы, ассеты, уровни и материалы — наборы `EditorToolset.*` (Actor/Asset/Level/Object/Material/
+  StaticMesh/Texture/…), файлы — `FileSystemToolset`; список и схемы — `list_toolsets`/`describe_toolsets`.
+- Во время долгих задач (загрузка уровня, шейдеры, сборка) инструменты отвечают «running a slow task» —
+  повторить после; `-game` тоже поднимает сервер, второй экземпляр порт 8000 не займёт.
+
 ## Сборка, тесты, превью
 
 Сборка (редактор нужно закрыть, иначе DLL занята):
