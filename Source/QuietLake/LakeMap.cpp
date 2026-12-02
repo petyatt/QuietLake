@@ -892,10 +892,12 @@ bool LakeMap::VillagePaved(const FVector2D& P, float PathMargin)
     for (const FVillagePlot& Plot : V.Plots)
     {
         const FVector2D Local = Plot.Local(P);
-        if (FMath::Abs(Local.X) < 490.0f && FMath::Abs(Local.Y) < 540.0f) return true;
+        if (FMath::Abs(Local.X) < Plot.HouseHalfSize.X && FMath::Abs(Local.Y) < Plot.HouseHalfSize.Y) return true;
         if (!Plot.IsShop() && (Plot.Garden().ExpandBy(27).IsInside(Local) || FVector2D::Distance(P, Plot.Shed()) < 190)) return true;
     }
-    // Kitchen beds by the small cabin beyond the inlet.
+    // The cabin and its kitchen beds beyond the inlet.
+    const FVector2D CabinLocal = (P - CabinLocation).GetRotated(-CabinYaw) / CabinScale;
+    if (FMath::Abs(CabinLocal.X) < 190 && FMath::Abs(CabinLocal.Y) < 235) return true;
     if (P.X > -13120 && P.X < -12230 && FMath::Abs(P.Y - 15830.0f) < 150.0f) return true;
     return false;
 }
@@ -966,8 +968,36 @@ const FVillage& LakeMap::Village()
         {
             const FVector2D Street = StreetPoint(Road, House);
             const FVector2D Facing = (Street - House).GetSafeNormal();
-            V.Plots.Add({ House, Facing, Width, Front, Back, Variant });
-            AddPath({ Street, House + Facing * 320 }, Variant == 0 ? 230 : 145, false, 3);
+            // Measurements on the unscaled meshes, in cm. Steps are in plot axes.
+            struct FHouseDimensions { float DoorHeight, Depth, Width, StepAlong, StepSide; bool bSideSteps; };
+            static constexpr FHouseDimensions Models[] = {
+                { 157,  950,  666, 460,    0, false }, // Shop
+                { 192,  813,  850, 285,  275, true  }, // House01
+                { 153, 1000,  690, 415,  265, true  },
+                { 135,  870,  716, 310,  280, true  },
+                { 173,  780,  687, 315,  220, true  },
+                { 142,  850, 1100, 415, -375, false },
+                { 170,  800,  731, 275,  105, true  },
+                { 143,  950,  728, 465,  140, false },
+                { 163,  830,  666, 405,  125, false }
+            };
+            const FHouseDimensions& Model = Models[Variant];
+            const float Scale = VillageDoorHeight / Model.DoorHeight;
+            const FVector2D HalfSize = FVector2D(Model.Depth, Model.Width) * (0.5f * Scale);
+            FVillagePlot& Lot = V.Plots.Add_GetRef({ House, Facing, Width, Front, Back, Variant, Scale, HalfSize, {} });
+            const float Along = Model.StepAlong * Scale, Side = Model.StepSide * Scale;
+            Lot.PorchFoot = Lot.At(Along, Side);
+            TArray<FVector2D> Walk = { Street, Lot.At(Front, 0) };
+            // These five staircases descend sideways behind a railing.
+            if (Model.bSideSteps)
+            {
+                Walk.Add(Lot.At(HalfSize.X + 85, Side + 125));
+                Walk.Add(Lot.At(Along, Side + 125));
+            }
+            else
+                Walk.Add(Lot.At(Along + 130, Side));
+            Walk.Add(Lot.PorchFoot);
+            AddPath(Walk, Lot.IsShop() ? 230 : 145, false, 3);
         };
         Plot(1, At(117.5f, 156), 0, 900, 880, 950);
         Plot(2, At(59, 150), 0, 1130, 1140, 1700);

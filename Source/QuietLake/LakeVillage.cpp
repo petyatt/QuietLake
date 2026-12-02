@@ -169,15 +169,14 @@ void ALakeVillage::Build()
             }
         }
     };
-    auto Building = [&](const TCHAR* Name, const FVector2D& P, float Yaw, const FVector& Scale)
+    auto Building = [&](const TCHAR* Name, const FVector2D& P, float Yaw, const FVector& Scale,
+        const FVector2D* PorchFoot = nullptr, float FrontWall = 0.86f)
     {
         auto* C = Group(VillageMesh(Name), true);
         if (!C) return;
         const FBoxSphereBounds Bounds = C->GetStaticMesh()->GetBounds();
         const FVector Half = Bounds.BoxExtent * Scale;
-        const FString AssetName(Name);
-        const bool bPorch = AssetName.StartsWith(TEXT("House")) || AssetName == TEXT("Shop");
-        const float Back = -0.88f * Half.Y, Front = (bPorch ? 0.47f : 0.86f) * Half.Y;
+        const float Back = -0.88f * Half.Y, Front = FrontWall * Half.Y;
         const float Across = 0.86f * Half.X;
         auto World = [&](float X, float Y) { return P + FVector2D(X, Y).GetRotated(Yaw); };
         float Low = Ground(P), High = Low;
@@ -189,7 +188,7 @@ void ALakeVillage::Build()
                 High = FMath::Max(High, Z);
             }
         // Put the lowest porch step at path grade; the downhill side gets a stone plinth.
-        const float Base = bPorch ? Ground(World(0, Half.Y * 0.93f)) - 7.0f : Low - 4.0f;
+        const float Base = PorchFoot ? Ground(*PorchFoot) - 7.0f : Low - 4.0f;
         C->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(P, Base), Scale), true);
         const float Top = Base + 14.0f;
         if (Top - Low > 9.0f)
@@ -284,10 +283,15 @@ void ALakeVillage::Build()
         const float Yaw = YawOf(F);
         auto At = [&](float Ahead, float Across) { return Plot.At(Ahead, Across); };
         const FString Name = Plot.IsShop() ? TEXT("Shop") : FString::Printf(TEXT("House%02d"), Plot.HouseVariant);
-        const float Scale = I == 8 ? 0.92f : I == 9 ? 0.88f : 1.0f;
-        Building(*Name, Plot.House, Yaw - 90.0f, FVector(Scale, Scale, 0.79f * Scale));
-        Prop(TEXT("Flowers"), At(Plot.Front - 210, 330), Yaw, 0.85f);
-        Prop(TEXT("FlowerBush"), At(Plot.Front - 270, -455), Yaw + 12, 0.9f);
+        Building(*Name, Plot.House, Yaw - 90.0f, FVector(Plot.HouseScale), &Plot.PorchFoot, 0.47f);
+        auto FlowerBed = [&](float Along, float Side)
+        {
+            const FVector2D P = At(Along, Side);
+            return LakeMap::VillagePaved(P, 100)
+                ? At(Plot.Front - 110, FMath::Sign(Side) * (Plot.HalfWidth - 320)) : P;
+        };
+        Prop(TEXT("Flowers"), FlowerBed(Plot.Front - 210, 330), Yaw, 0.85f);
+        Prop(TEXT("FlowerBush"), FlowerBed(Plot.Front - 270, -455), Yaw + 12, 0.9f);
         if (Plot.IsShop())
         {
             Building(TEXT("WoodShed"), At(-620, 560), Yaw - 70, FVector(0.46f));
@@ -311,7 +315,10 @@ void ALakeVillage::Build()
         if (I % 3 != 1 && Plot.Back > 1200)
             Prop(TEXT("Clothesline"), At(-Plot.Back + 170, -210), Yaw, 0.95f);
 
-        Plant(I % 2 ? TEXT("Birch_A") : TEXT("Alder_A"), At(Plot.Front - 425, W - 280),
+        FVector2D YardTree = At(Plot.Front - 425, W - 280);
+        if (LakeMap::VillagePaved(YardTree, 280))
+            YardTree = At(Plot.Front - 180, W - 150);
+        Plant(I % 2 ? TEXT("Birch_A") : TEXT("Alder_A"), YardTree,
             Random.FRandRange(0.31f, 0.40f), true);
         Plant(TEXT("Shrub_A"), At(Plot.Front - 275, -W + 135), 0.31f);
         Plant(TEXT("Shrub_B"), At(-Plot.Back + 105, -W + 105), 0.23f);
@@ -352,9 +359,10 @@ void ALakeVillage::Build()
     Plant(TEXT("Shrub_B"), { 9290, 6350 }, 0.34f);
 
     // The narrow bank beyond the inlet holds gardens and sheds, with open access to the water.
-    const FVector2D WoodLot(-8500, 15650), Cabin(-13450, 16000);
+    const FVector2D WoodLot(-8500, 15650), Cabin = LakeMap::CabinLocation;
+    const FVector2D CabinStep = Cabin + FVector2D(70, 225).GetRotated(LakeMap::CabinYaw) * LakeMap::CabinScale;
     Building(TEXT("WoodShed"), WoodLot, -25, FVector(1));
-    Building(TEXT("Cabin"), Cabin, -30, FVector(1));
+    Building(TEXT("Cabin"), Cabin, LakeMap::CabinYaw, FVector(LakeMap::CabinScale), &CabinStep);
     for (int32 I = 0; I < 4; ++I)
         Prop(TEXT("Vegetables"), Cabin + FVector2D(510 + I * 180, -170), -10);
     Fence(TEXT("RailFence"), Cabin + FVector2D(270, -380), Cabin + FVector2D(1220, -380));
@@ -437,8 +445,8 @@ void ALakeVillage::RunPreview()
             int32 Checked = 0, Blocked = 0, Wet = 0;
             for (const auto& Path : Village.Paths)
             {
-                // Skip the last few steps onto each porch.
-                for (int32 I = 1; I + (Path.bRoad ? 0 : 4) < Path.Line.Num(); ++I)
+                // The footpath ends on the bottom step itself.
+                for (int32 I = 1; I + (Path.bRoad ? 0 : 1) < Path.Line.Num(); ++I)
                 {
                     const FVector2D& P = Path.Line[I];
                     ++Checked;
@@ -482,7 +490,7 @@ void ALakeVillage::RunPreview()
         for (const LakeMap::FVillagePlot& Plot : LakeMap::Village().Plots)
         {
             const float Z = Ground(Plot.House);
-            if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Plot.House, Z + 800), FVector(Plot.House, Z + 60), ECC_Visibility)
+            if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Plot.House, Z + 1200), FVector(Plot.House, Z + 60), ECC_Visibility)
                 && Hit.GetActor() == this) ++BuildingHits;
         }
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LAKESIDE collision pier %d/3, buildings %d/%d"),
@@ -525,8 +533,38 @@ void ALakeVillage::RunPreview()
         const FVector2D Shed = V.Plots[0].Shed();
         const FVector2D Eye = Shed - V.Plots[0].Facing * 400 + FVector2D(90, 210);
         Shot(TEXT("LakesideVillage_ShedDetail.png"), FVector(Eye, Ground(Eye) + 160), FVector(Shed, Ground(Shed) + 130), 65, 16);
+        const LakeMap::FVillagePlot& FirstHouse = V.Plots[0];
+        auto ShowFisher = [this, Facing = FirstHouse.Facing](FVector2D Point, float Time)
+        {
+            FTimerHandle Move;
+            GetWorldTimerManager().SetTimer(Move, [this, Point, Facing]
+            {
+                APlayerController* PC = GetWorld()->GetFirstPlayerController();
+                APawn* Fisher = PC ? PC->GetPawn() : nullptr;
+                if (!Fisher) return;
+                float Radius, HalfHeight;
+                Fisher->GetSimpleCollisionCylinder(Radius, HalfHeight);
+                FHitResult Floor;
+                const float Z = Ground(Point);
+                const bool bHit = GetWorld()->LineTraceSingleByChannel(Floor, FVector(Point, Z + 150),
+                    FVector(Point, Z - 50), ECC_Visibility, FCollisionQueryParams(NAME_None, true, Fisher));
+                Fisher->SetActorLocationAndRotation(FVector(Point, (bHit ? Floor.ImpactPoint.Z : Z) + HalfHeight + 3),
+                    FRotator(0, YawOf(Facing) + 20, 0), false, nullptr, ETeleportType::TeleportPhysics);
+                UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LAKESIDE fisher capsule %.0f cm, floor %.0f cm above grade"),
+                    2 * HalfHeight, bHit ? Floor.ImpactPoint.Z - Z : 0.0);
+            }, Time, false);
+        };
+        ShowFisher(FirstHouse.At(410, 45), 19);
+        const FVector2D Street = FirstHouse.At(1250, 120);
+        Shot(TEXT("LakesideVillage_FisherScale.png"), FVector(Street, Ground(Street) + 175),
+            FVector(FirstHouse.House, Ground(FirstHouse.House) + 300), 72, 20);
+        const FVector2D Landing = FirstHouse.At(282 * FirstHouse.HouseScale, 75 * FirstHouse.HouseScale);
+        ShowFisher(Landing, 23);
+        const FVector2D SideEye = FirstHouse.At(620, 600);
+        Shot(TEXT("LakesideVillage_FisherDoor.png"), FVector(SideEye, Ground(SideEye) + 180),
+            FVector(Landing, Ground(Landing) + 170), 58, 24);
         FTimerHandle Exit;
-        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 21.0f, false);
+        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 28.0f, false);
         return;
     }
     Shot(TEXT("LakesideVillage_Air.png"), FVector(4200, -9100, 13400), FVector(1500, 10300, 220), 74, 4);

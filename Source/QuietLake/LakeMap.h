@@ -84,6 +84,10 @@ namespace LakeMap
     QUIETLAKE_API FVector2D VillageCentre();
 
     /** The lakeside village. Positions and widths are in cm. */
+    constexpr float VillageDoorHeight = 205.0f;
+    inline const FVector2D CabinLocation(-13450, 16000);
+    constexpr float CabinYaw = -30.0f;
+    constexpr float CabinScale = VillageDoorHeight / 127.0f; // Threshold to lintel on SM_Cabin.
     struct FVillagePlot
     {
         FVector2D House;
@@ -92,6 +96,9 @@ namespace LakeMap
         float Front;
         float Back;
         int32 HouseVariant; // Zero is the village shop.
+        float HouseScale;
+        FVector2D HouseHalfSize; // In plot axes (along, across), after scaling.
+        FVector2D PorchFoot; // World XY at the lowest step.
 
         bool IsShop() const { return HouseVariant == 0; }
         FVector2D Across() const { return FVector2D(-Facing.Y, Facing.X); }
@@ -102,7 +109,8 @@ namespace LakeMap
             return FVector2D(FVector2D::DotProduct(Offset, Facing), FVector2D::CrossProduct(Facing, Offset));
         }
         FBox2D Lot() const { return FBox2D(FVector2D(-Back, -HalfWidth), FVector2D(Front, HalfWidth)); }
-        FBox2D Garden() const { return FBox2D(FVector2D(155.0f - Back, 35), FVector2D(-485, HalfWidth - 145.0f)); }
+        FBox2D Garden() const { return FBox2D(FVector2D(155.0f - Back, 35),
+            FVector2D(-FMath::Max(485.0, HouseHalfSize.X + 40), HalfWidth - 145.0f)); }
         FVector2D Shed() const { return At(275.0f - Back, 250.0f - HalfWidth); }
     };
     struct FVillagePath
