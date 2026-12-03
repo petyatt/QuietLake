@@ -2,7 +2,7 @@
 
 Layers (world-aligned, no UV seams on the procedural terrain):
   meadow -> Uncut Grass, forest and shore -> Mossy Forest Floor, patches -> Nordic Moss,
-  plus darker, glossier damp ground right above the waterline.
+  plus darker, damp ground right above the waterline.
 Terrain vertex colour carries the layer masks: R = meadow, G = forest, B = bare clay (set in LakeEnvironment.cpp).
 M_LakeLandscape is the same material for the landscape of /Game/Maps/Lake: the masks come from its
 layers Meadow, Forest and Clay instead (painted by ULakeLevelLibrary::BuildLandscape).
@@ -213,14 +213,16 @@ def build(PATH, landscape):
   rough = custom(mat, BLEND + """
   float r = G.g * g + F.g * f + M.g * m;
   r = lerp(r, 0.8, V.b);
-  r = lerp(r, 0.35, Wt);
-  r = lerp(r, 0.28, W.z);
+  float damp = max(saturate(Wt), W.z);
+  r = lerp(max(r, 0.88), max(r * 0.88, 0.74), damp);
   r = lerp(r, lerp(S.g, Q.g, B.y) * 0.95, B.x);
   return r;
   """,
                  [('W', weights), ('G', samples['GORM']), ('F', samples['FORM']), ('M', samples['MORM']),
                   ('S', samples['SORM']), ('Q', samples['QORM']), ('B', bed), ('V', vertex), ('Wt', wetness)],
                  unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+  specular = custom(mat, 'return lerp(0.10, 0.50, B.x);', [('B', bed)],
+                    unreal.CustomMaterialOutputType.CMOT_FLOAT1)
   ao = custom(mat, BLEND + """
   float ao = G.r * g + F.r * f + M.r * m;
   ao = lerp(ao, lerp(S.r, Q.r, B.y), B.x);
@@ -231,7 +233,8 @@ def build(PATH, landscape):
               unreal.CustomMaterialOutputType.CMOT_FLOAT1)
 
   for src, prop in [(color, unreal.MaterialProperty.MP_BASE_COLOR), (normal, unreal.MaterialProperty.MP_NORMAL),
-                    (rough, unreal.MaterialProperty.MP_ROUGHNESS), (ao, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)]:
+                    (rough, unreal.MaterialProperty.MP_ROUGHNESS), (specular, unreal.MaterialProperty.MP_SPECULAR),
+                    (ao, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)]:
       if not lib.connect_material_property(src, '', prop):
           raise RuntimeError('Cannot connect %s' % prop)
   lib.recompile_material(mat)

@@ -8,6 +8,7 @@ are Nanite, as the beds and meadows hold thousands of clumps. QUIETLAKE_SHORE=Re
 only those.
 """
 import os
+import runpy
 
 import unreal
 
@@ -41,6 +42,7 @@ def lawn_material():
     normal.set_editor_property('constant', unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
     if not lib.connect_material_property(normal, '', unreal.MaterialProperty.MP_NORMAL):
         raise RuntimeError('Could not set the lawn normal')
+    runpy.run_path(os.path.join(ROOT, 'Tools', 'TuneBankGrass.py'))['tune_blades'](mat)
     lib.recompile_material(mat)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mat):
         raise RuntimeError('Could not save the lawn material')

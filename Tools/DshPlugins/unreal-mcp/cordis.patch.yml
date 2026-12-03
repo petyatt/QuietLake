@@ -1,0 +1,15 @@
+# MCP client entry for Unreal Engine 5.8's built-in Unreal MCP server
+# (plugin ModelContextProtocol, All Toolsets enabled in the editor).
+- insert:
+    - id: mcp-unreal
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: unreal
+        transport: streamable-http
+        url: http://127.0.0.1:8000/mcp
+        failOnStartupError: false
+        reconnect:
+          enabled: true
+          initialDelayMs: 1000
+          maxDelayMs: 30000
+          maxAttempts: 1000

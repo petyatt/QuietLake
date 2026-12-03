@@ -83,7 +83,7 @@ float3 c = mud * W.x + G * W.y + earth * W.z;
 return c / max(0.001, W.x + W.y + W.z);""", [('W', weights), ('F', s['FB']), ('G', s['GB']), ('Wt', wet)])
     normal = custom(mat, 'float3 n = FN * (W.x * 0.5 + W.z) + GN * W.y; n = n / max(0.001, W.x * 0.5 + W.y + W.z); n.xy *= lerp(1.0, 0.4, W.x); return normalize(n);',
                     [('W', weights), ('FN', s['FN']), ('GN', s['GN'])])
-    rough = custom(mat, 'float r = (FR.g * (W.x + W.z) + GR.g * W.y) / max(0.001, W.x + W.y + W.z); return lerp(r, lerp(0.55, 0.12, Wt), W.x);',
+    rough = custom(mat, 'float r = (FR.g * (W.x + W.z) + GR.g * W.y) / max(0.001, W.x + W.y + W.z); return lerp(max(0.88, r), 0.72, saturate(Wt * W.x));',
                    [('W', weights), ('FR', s['FORM']), ('GR', s['GORM']), ('Wt', wet)], F1)
     # Frayed edges: smooth noise makes the edge wander, and a per-pixel dither that temporal
     # anti-aliasing resolves turns the masked edge into a soft blend with the grass.
@@ -99,7 +99,8 @@ float2 px = Parameters.SvPosition.xy;
 float ign = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
 return alpha > ign ? 1.0 : 0.0;""" % ragged, [('UV', uv), ('P', wp)], F1)
     for src, p in ((colour, unreal.MaterialProperty.MP_BASE_COLOR), (normal, unreal.MaterialProperty.MP_NORMAL),
-                   (rough, unreal.MaterialProperty.MP_ROUGHNESS), (opacity, unreal.MaterialProperty.MP_OPACITY_MASK)):
+                   (rough, unreal.MaterialProperty.MP_ROUGHNESS), (node(mat, unreal.MaterialExpressionConstant, r=0.10), unreal.MaterialProperty.MP_SPECULAR),
+                   (opacity, unreal.MaterialProperty.MP_OPACITY_MASK)):
         if not lib.connect_material_property(src, '', p):
             raise RuntimeError('Cannot connect %s' % p)
     lib.recompile_material(mat)
@@ -133,10 +134,10 @@ float3 earth = F * float3(0.95, 0.82, 0.64);
 float3 mud = F * float3(0.58, 0.45, 0.34) * lerp(1.0, 0.6, Wt);
 return lerp(earth, mud, rut * 0.9);""", [('UV', uv), ('P', wp), ('F', smp['FB']), ('Wt', wet)])
     normal = custom(mat, 'return float3(FN.x, FN.y * 0.7, FN.z);', [('FN', smp['FN'])])
-    rough = custom(mat, 'return lerp(FR.g, lerp(0.8, 0.25, Wt), 0.5);',
+    rough = custom(mat, 'return lerp(max(0.88, FR.g), 0.74, saturate(Wt));',
                    [('FR', smp['FORM']), ('Wt', wet)], unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     for src, prop in ((colour, unreal.MaterialProperty.MP_BASE_COLOR), (normal, unreal.MaterialProperty.MP_NORMAL),
-                      (rough, unreal.MaterialProperty.MP_ROUGHNESS)):
+                      (rough, unreal.MaterialProperty.MP_ROUGHNESS), (node(mat, unreal.MaterialExpressionConstant, r=0.10), unreal.MaterialProperty.MP_SPECULAR)):
         if not lib.connect_material_property(src, '', prop):
             raise RuntimeError('Cannot connect %s' % prop)
     lib.recompile_material(mat)

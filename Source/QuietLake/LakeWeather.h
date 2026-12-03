@@ -156,7 +156,7 @@ private:
     bool bMeasureFrames = false;
     bool bOwnClouds = false;                 // M_LakeClouds (else the engine's sample clouds)
     int32 LastSyncLog = -1;                  // QUIET_LAKE_CLOUD_SYNC: last logged half minute
-    float LastCloudShadow = -1;
+    float LastDirectVisibility = -1;
     // Lightning: a directional light that only shows during a flash (the clouds are lit by
     // atmosphere lights only), and the thunder each strike sends after it.
     UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Lightning;

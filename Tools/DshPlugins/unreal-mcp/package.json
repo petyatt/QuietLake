@@ -1,0 +1,22 @@
+{
+  "name": "@local/dsh-unreal-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Connects the agent to the Unreal Editor MCP server (ModelContextProtocol) running on 127.0.0.1:8000.",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -33,6 +33,7 @@
 #include "UnrealClient.h"
 #include "TimerManager.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 
 namespace
 {
@@ -521,6 +522,26 @@ void ALakeWeather::BeginPlay()
                 { 18.0f, 0.15f, 0, 0, 0.1f, TEXT("Grass_LowSun.png"), 0, -25, 1000 },
                 { 15.0f, 0.95f, 0.15f, 0, 0.1f, TEXT("Grass_Overcast.png"), -60, -25, 1000 },
             };
+        const bool bGroundLight = FParse::Param(FCommandLine::Get(), TEXT("GroundLightPreview"));
+        const bool bWaterLight = FParse::Param(FCommandLine::Get(), TEXT("WaterLightPreview"));
+        if (bGroundLight)
+            Shots = {
+                { 19.0f, 0.02f, 0, 0, 0, TEXT("GroundLight_Sun.png") },
+                { 23.5f, 0.02f, 0, 0, 0, TEXT("GroundLight_Moon.png"), 0, 0, 0, true }
+            };
+        if (bWaterLight)
+        {
+            Shots = {
+                { 19.0f, 0.02f, 0, 0, 0.08f, TEXT("WaterLight_Sun_Clear.png") },
+                { 19.0f, 0.65f, 0, 0, 0.08f, TEXT("WaterLight_Sun_Broken.png") },
+                { 19.0f, 0.98f, 0, 0, 0.08f, TEXT("WaterLight_Sun_Overcast.png") },
+                { 19.0f, 0.55f, 0.95f, 0, 0.08f, TEXT("WaterLight_Sun_Fog.png") },
+                { 1.25f, 0.02f, 0, 0, 0.08f, TEXT("WaterLight_Moon_Clear.png"), 0, 0, 0, true },
+                { 1.25f, 0.65f, 0, 0, 0.08f, TEXT("WaterLight_Moon_Broken.png"), 0, 0, 0, true },
+                { 1.25f, 0.98f, 0, 0, 0.08f, TEXT("WaterLight_Moon_Overcast.png"), 0, 0, 0, true },
+                { 1.25f, 0.55f, 0.95f, 0, 0.08f, TEXT("WaterLight_Moon_Fog.png"), 0, 0, 0, true }
+            };
+        }
         // The night run does not wait for the day: the first pose is set as soon as the world exists.
         // Ten seconds per night frame, and the camera is already in place ten seconds before the
         // shot: the auto exposure needs that long to settle, so each frame shows what the player
@@ -533,7 +554,7 @@ void ALakeWeather::BeginPlay()
             const FShot Shot = Shots[I];
             const float At = First + I * Gap;
             FTimerHandle Pose, Snap;
-            GetWorldTimerManager().SetTimer(Pose, [this, Shot, PoseLead]
+            GetWorldTimerManager().SetTimer(Pose, [this, Shot, PoseLead, bGroundLight, bWaterLight]
             {
                 FLakeWeatherState W;
                 W.Cloud = Shot.Cloud; W.Fog = Shot.Fog; W.Rain = Shot.Rain; W.Wind = Shot.Wind; W.WindYaw = 60;
@@ -548,6 +569,23 @@ void ALakeWeather::BeginPlay()
                 if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
                     if (APawn* Pawn = PC->GetPawn())
                     {
+                        if (bGroundLight || bWaterLight)
+                        {
+                            const FVector2D Meadow(8400, 18250);
+                            const FVector Eye = bWaterLight ? FVector(LakeMap::Centre, LakeMap::SurfaceZ + 165)
+                                : FVector(Meadow, LakeMap::Ground(Meadow.X, Meadow.Y) + 165);
+                            const FVector SunDir = SunDirection();
+                            const FVector LightDir = Shot.bMoon
+                                ? FVector(-SunDir.X, -SunDir.Y, FMath::Max(0.3f, -SunDir.Z * 0.8f + 0.2f)) : SunDir;
+                            FRotator View = LightDir.Rotation();
+                            View.Pitch = bWaterLight ? 0 : View.Pitch - 16;
+                            if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, View))
+                            {
+                                if (bWaterLight) Cam->GetCameraComponent()->SetFieldOfView(100);
+                                PC->SetViewTarget(Cam);
+                            }
+                            return;
+                        }
                         if (Shot.bAir)
                         {
                             // A camera high over the shore behind the angler, looking out over the lake.
@@ -693,13 +731,17 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
                 if (Name == TEXT("A_Wind")) WindSound = A;
                     }
         }
-        // Moonlight: a second, cool directional light. It is deliberately not an atmosphere sun
-        // light: as one, it painted the night sky with a daylight-blue gradient (and the sky then
-        // banded); the night sky is left to the faint atmosphere and the moon.
+        // The water renderer only receives cloud shadows from an indexed atmosphere light.
+        // The night sky material draws the lunar disk itself.
         auto* MoonActor = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 3000), FRotator(-30, 0, 0));
         MoonActor->SetMobility(EComponentMobility::Movable);
         Moon = Cast<UDirectionalLightComponent>(MoonActor->GetLightComponent());
-        Moon->SetAtmosphereSunLight(false);
+        Moon->SetAtmosphereSunLightIndex(1);
+        Moon->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
+        Moon->SetAtmosphereSunLight(true);
+        Moon->bCastCloudShadows = true;
+        Moon->CloudShadowExtent = Sun->CloudShadowExtent;
+        Moon->CloudScatteredLuminanceScale = FLinearColor(0.16f, 0.16f, 0.16f);
         // Below the sun's priority, so the two directional lights never compete for forward shading.
         Moon->SetForwardShadingPriority(0);
         Moon->SetLightColor(FLinearColor(0.62f, 0.72f, 1.0f));
@@ -710,7 +752,8 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             NightSky = NewObject<UStaticMeshComponent>(this);
             NightSky->SetupAttachment(RootComponent);
             NightSky->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-            NightSky->SetWorldScale3D(FVector(9000));
+            // Put the sky behind the cloud layer, including oblique paths near the horizon.
+            NightSky->SetWorldScale3D(FVector(450000));
             NightSky->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             NightSky->SetCastShadow(false);
             NightSky->SetAffectDynamicIndirectLighting(false);
@@ -814,11 +857,12 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     const float Day = S(-6.0f, 4.0f, Elevation);
     const float Night = 1 - S(-12.0f, -2.0f, Elevation);
     const float Overcast = FMath::Max(W.Cloud, W.Rain);
+    const float DirectVisibility = (1 - S(0.35f, 0.95f, Overcast)) * (1 - S(0.2f, 0.85f, FogNow));
     if (NightSkyMaterial && NightSky)
     {
         const FVector ToMoon = FVector(-ToSun.X, -ToSun.Y, FMath::Max(0.3f, -ToSun.Z * 0.8f + 0.2f)).GetSafeNormal();
         NightSkyMaterial->SetVectorParameterValue(TEXT("MoonDirection"), FLinearColor(ToMoon.X, ToMoon.Y, ToMoon.Z));
-        NightSkyMaterial->SetScalarParameterValue(TEXT("Visibility"), Night * (1 - S(0.35f, 0.95f, Overcast)) * (1 - S(0.2f, 0.85f, FogNow)));
+        NightSkyMaterial->SetScalarParameterValue(TEXT("Visibility"), Night * DirectVisibility);
         NightSky->SetVisibility(Night > 0.001f);
         if (APlayerController* PC = World->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
             NightSky->SetWorldLocation(PC->PlayerCameraManager->GetCameraLocation());
@@ -827,7 +871,12 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     // Changes are applied in small steps only: every update of a light, the sky or the fog throws
     // away cached shadow pages and sky captures, which is expensive. The sun moves 0.125 degrees a
     // second, so a step of 0.15 degrees is invisible.
-    auto Changed = [](float& Last, float Now, float Step) { if (FMath::Abs(Now - Last) < Step) return false; Last = Now; return true; };
+    auto Changed = [](float& Last, float Now, float Step)
+    {
+        if (Last == Now || (Now != 0 && FMath::Abs(Now - Last) < Step)) return false;
+        Last = Now;
+        return true;
+    };
     // Two directional lights (the sun and the moon): the engine wants exactly one of them as the
     // forward shading light for translucency, the water and the volumetric fog, or it warns that
     // they compete. Whoever lights the scene wins — the sun by day, the moon at night.
@@ -849,14 +898,25 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     }
     // 6.5 lux: the sky is lit up to match in LakeEnvironment (SkyLuminanceFactor), so only the direct light is softer.
     if (Changed(LastSun, 6.5f * S(-3.0f, 6.0f, Elevation) * FMath::Lerp(1.0f, 0.12f, Overcast * Overcast), 0.05f)) Sun->SetIntensity(LastSun);
+    // Keep illuminating the atmosphere under cloud and fog. Only the direct surface lighting,
+    // specular reflection and solar disk fade out when the sky obscures the source.
+    if (Changed(LastDirectVisibility, DirectVisibility, 0.003f))
+    {
+        Sun->SetDiffuseScale(DirectVisibility);
+        Sun->SetSpecularScale(DirectVisibility);
+        Moon->SetDiffuseScale(DirectVisibility);
+        Moon->SetSpecularScale(DirectVisibility);
+        Sun->SetAtmosphereSunDiskColorScale(FLinearColor::White * DirectVisibility);
+        Sun->SetBloomScale(0.04f * DirectVisibility);
+    }
     // The atmosphere already reddens a low sun (the light crosses more air); the colour
     // temperature only adds a little warmth on top, or a misty dawn turns blood red.
     if (Changed(LastSunTemp, FMath::Lerp(4800.0f, 5800.0f, S(0.0f, 20.0f, Elevation)), 25.0f)) Sun->SetTemperature(LastSunTemp);
     if (Changed(LastSunAngle, FMath::Lerp(0.8f, 6.0f, Overcast), 0.1f)) Sun->SetLightSourceAngle(LastSunAngle);
-    if (Changed(LastMoon, 0.4f * Night * FMath::Lerp(1.0f, 0.15f, Overcast), 0.005f))
+    if (Changed(LastMoon, 0.4f * Night * FMath::Lerp(1.0f, 0.15f, Overcast), 0.001f))
     {
         Moon->SetIntensity(LastMoon);
-        Moon->SetVisibility(LastMoon > 0.003f);
+        Moon->SetVisibility(LastMoon > 0);
         if (CloudMaterial && bOwnClouds) CloudMaterial->SetScalarParameterValue(TEXT("NightGlow"), LastMoon * 0.12f);
     }
     // Under a thick cloud the whole sky is dimmer, more so in rain. At night the sky is only the
@@ -959,7 +1019,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         if (Fog) Fog->SetFogInscatteringColor(FLinearColor(0.42f, 0.47f, 0.55f) * FMath::Lerp(0.015f, 1.0f, Day * Day));
         if (Atmosphere)
         {
-            const float Lift = FMath::Lerp(1.0f, 10.0f / 6.5f, Day);
+            const float Lift = FMath::Lerp(0.015f, 10.0f / 6.5f, Day);
             Atmosphere->SetSkyLuminanceFactor(FLinearColor(Lift, Lift, Lift));
         }
     }
@@ -1005,13 +1065,6 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         CloudMaterial->SetScalarParameterValue(TEXT("StormClouds"), S(0.3f, 1.0f, W.Rain));
     }
 
-    // Cloud shadows: full under a broken sky, fainter as it closes over (the sun is dimmed then
-    // anyway, and a fully shadowed overcast would turn the day to dusk).
-    if (Changed(LastCloudShadow, 1.0f - 0.7f * S(0.6f, 0.95f, Overcast), 0.05f))
-    {
-        Sun->CloudShadowOnSurfaceStrength = LastCloudShadow;
-        Sun->MarkRenderStateDirty();
-    }
     // Lightning: the flash lights the storm from high above the strike, the thunder follows after
     // the time the sound takes to come (343 m/s), louder and sharper the closer the strike.
     if (Lightning)

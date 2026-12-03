@@ -8,6 +8,7 @@ QUIET_LAKE_ONLY=M_Plant (environment variable): rebuild only M_Plant, in place (
 meshes keep it), and skip the grass and the import.
 """
 import os
+import runpy
 import unreal
 
 lib = unreal.MaterialEditingLibrary
@@ -96,7 +97,7 @@ wnd, wdx, wdy, wet = (node(grass, unreal.MaterialExpressionCollectionParameter, 
 # they are scaled down here, and wet grass darkens further.
 rgb = node(grass, unreal.MaterialExpressionCustom, code='return C * 0.60 * lerp(0.85, 1.1, frac(sin(dot(O.xy, float2(12.9898, 78.233))) * 43758.5453)) * lerp(1.0, 0.72, Wt);',
            output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3)
-rough = node(grass, unreal.MaterialExpressionCustom, code='return lerp(0.7, 0.4, Wt);', output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+rough = node(grass, unreal.MaterialExpressionCustom, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1)
 sway = node(grass, unreal.MaterialExpressionCustom, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
             code='float speed = lerp(1.0, 2.6, W);\n'
                  'float gust = sin(T * 1.6 * speed - dot(P.xy, float2(X, Y)) * 0.004) * 0.6 + sin(T * 3.1 * speed + P.x * 0.011) * 0.25 + 0.5;\n'
@@ -114,10 +115,10 @@ for src, out, dst, inp in ((vc, '', rgb, 'C'), (pos, '', rgb, 'O'), (wet, '', rg
     if not lib.connect_material_expressions(src, out, dst, inp):
         raise RuntimeError('link failed ' + inp)
 prop(rgb, '', unreal.MaterialProperty.MP_BASE_COLOR)
-prop(rgb, '', unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 prop(sway, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 prop(rough, '', unreal.MaterialProperty.MP_ROUGHNESS)
-prop(node(grass, unreal.MaterialExpressionConstant, r=0.25), '', unreal.MaterialProperty.MP_SPECULAR)
+prop(node(grass, unreal.MaterialExpressionConstant), '', unreal.MaterialProperty.MP_SPECULAR)
+runpy.run_path(os.path.join(ROOT, 'Tools', 'TuneBankGrass.py'))['tune_blades'](grass)
 lib.recompile_material(grass)
 unreal.EditorAssetLibrary.save_asset(path)
 
