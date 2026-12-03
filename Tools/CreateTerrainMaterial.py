@@ -8,10 +8,13 @@ M_LakeLandscape is the same material for the landscape of /Game/Maps/Lake: the m
 layers Meadow, Forest and Clay instead (painted by ULakeLevelLibrary::BuildLandscape).
 """
 import os
+import runpy
+from pathlib import Path
 import unreal
 
 lib = unreal.MaterialEditingLibrary
 assets = unreal.AssetToolsHelpers.get_asset_tools()
+bed_light = runpy.run_path(str(Path(__file__).with_name('BedCaustics.py')))['bed_light']
 SURF = '/Game/Fab/Megascans/Surfaces/'
 LAYERS = {
     # name: (texture folder, texture id, tile size in cm)
@@ -106,10 +109,6 @@ def build(PATH, landscape):
 
   position = node(mat, unreal.MaterialExpressionWorldPosition)
   wetness = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Wetness')
-  sun = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Sunshine')
-  daylight = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Daylight')
-  rain = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Rain')
-  clock = node(mat, unreal.MaterialExpressionTime)
   if landscape:
     layer = lambda n: node(mat, unreal.MaterialExpressionLandscapeLayerSample, parameter_name=n, preview_weight=0.0)
     vertex = custom(mat, 'return float3(R, G, B);', [('R', layer('Meadow')), ('G', layer('Forest')), ('B', layer('Clay'))])
@@ -185,21 +184,14 @@ def build(PATH, landscape):
   float3 bedCol = lerp(S, Q, B.y * 0.6) * lerp(1.0, 0.70, B.z);
   bedCol *= float3(0.50, 0.52, 0.40);                 // wet lake silt, not a white beach band
   bedCol = lerp(bedCol, bedCol * float3(0.75, 0.82, 0.70), B.z);
-  c = lerp(c, bedCol, B.x);
-  // Sunlight breaking through the surface: soft moving caustics on the bed in clear weather.
-  float2 cuv = P.xy / 110.0;
-  float t = Time * 0.35;
-  float c1 = 0.5 + 0.5 * sin((cuv.x + sin(cuv.y * 1.7 + t)) * 8.0 + t);
-  float c2 = 0.5 + 0.5 * sin((cuv.y + sin(cuv.x * 1.3 - t * 1.2)) * 9.0 - t);
-  float caustic = pow(saturate(c1 * c2), 3.0);
-  c += float3(0.55, 0.60, 0.42) * caustic * B.x * (1.0 - B.z) * Sun * Day * (1.0 - Rain);
+  c = lerp(c, bedCol * BedLight, B.x);
   // After rain the ground darkens (MPC_Weather.Wetness).
   return c * lerp(1.0, 0.62, Wt);
   """
   color = custom(mat, color_code,
                  [('W', weights), ('G', samples['GB']), ('F', samples['FB']), ('M', samples['MB']),
                   ('S', samples['SB']), ('Q', samples['QB']), ('B', bed), ('P', position), ('V', vertex), ('Wt', wetness),
-                  ('Time', clock), ('Sun', sun), ('Day', daylight), ('Rain', rain)])
+                  ('BedLight', bed_light(mat, position))])
   if landscape and unreal.EditorAssetLibrary.does_asset_exist('/Game/Biomes/T_VillageLawnCoverage'):
       apply_lawn_colour(mat, color, position)
   normal = custom(mat, BLEND + """

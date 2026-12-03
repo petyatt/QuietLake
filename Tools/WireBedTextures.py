@@ -12,6 +12,7 @@ Textures are Poly Haven CC0 (aerial_beach_02, brown_mud_rocks_01).
         -script=C:/Fish/Tools/WireBedTextures.py
 """
 import os
+import runpy
 from pathlib import Path
 
 import unreal
@@ -136,63 +137,18 @@ connect(mud, 'RGB', bed, 'A')
 connect(sand, 'RGB', bed, 'B')
 connect(sand_mask, '', bed, 'Alpha')
 
+# The existing terrain colour already includes refracted light. Apply the same
+# factor to the scanned sediment before blending the two at the waterline.
+bed_light = runpy.run_path(str(Path(__file__).with_name('BedCaustics.py')))['bed_light']
+lit_bed = node(mat, unreal.MaterialExpressionMultiply)
+connect(bed, '', lit_bed, 'A')
+connect(bed_light(mat, world), '', lit_bed, 'B')
 mixed = node(mat, unreal.MaterialExpressionLinearInterpolate)
 connect(BASE, '', mixed, 'A')
-connect(bed, '', mixed, 'B')
+connect(lit_bed, '', mixed, 'B')
 connect(under_mask, '', mixed, 'Alpha')
-
-# --- caustics on the bed ----------------------------------------------------------------------
-caustics = node(mat, unreal.MaterialExpressionCustom, description='Bed caustics')
-time = node(mat, unreal.MaterialExpressionTime)
-p_in = unreal.CustomInput()
-p_in.set_editor_property('input_name', 'P')
-t_in = unreal.CustomInput()
-t_in.set_editor_property('input_name', 'T')
-s_in = unreal.CustomInput()
-s_in.set_editor_property('input_name', 'S')
-caustics.set_editor_property('inputs', [p_in, t_in, s_in])
-caustics.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
-# Caustics as on a real shallow bed: thin, wavy, interlaced lines of light forming uneven cells (the
-# edges of two drifting Voronoi patterns of different size, warped by a slow ripple), only in direct
-# sun (MPC_Weather.Sunshine), fading out by about a metre of water. Kept soft: at most ~20% brighter.
-caustics.set_editor_property('code', '''
-float under = 1 - smoothstep(-32.0, -26.0, P.z);
-float depth = max(0.0, -(P.z + 25.0));
-float fade = (1 - smoothstep(15.0, 110.0, depth)) * under * saturate(S);
-if (fade <= 0.001) return float3(1, 1, 1);
-float glow = 0.0;
-for (int layer = 0; layer < 2; layer++)
-{
-    float size = layer == 0 ? 38.0 : 23.0;
-    float speed = layer == 0 ? 0.35 : -0.27;
-    float2 q = P.xy / size;
-    q += 0.35 * float2(sin(q.y * 1.3 + T * 0.4 + layer * 2.1), sin(q.x * 1.1 - T * 0.35 + layer));
-    float2 i = floor(q), f = frac(q);
-    float d1 = 8.0, d2 = 8.0;
-    for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++)
-        {
-            float2 g = float2(x, y);
-            float2 h = frac(sin(float2(dot(i + g, float2(127.1, 311.7)), dot(i + g, float2(269.5, 183.3)))) * 43758.5453);
-            h = 0.5 + 0.42 * sin(T * speed + 6.2831 * h);
-            float d = length(g + h - f);
-            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-        }
-    float edge = d2 - d1;                                   // small near the cell borders
-    glow = max(glow, 1.0 - smoothstep(0.0, 0.14, edge));      // a thin bright line along the borders
-}
-float caustic = glow * glow * fade;
-return float3(1.0 + caustic * 0.22, 1.0 + caustic * 0.23, 1.0 + caustic * 0.19);
-''')
-connect(world, '', caustics, 'P')
-connect(time, '', caustics, 'T')
-sunshine = node(mat, unreal.MaterialExpressionCollectionParameter, collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Sunshine')
-connect(sunshine, '', caustics, 'S')
-
-lighted = node(mat, unreal.MaterialExpressionMultiply)
-connect(mixed, '', lighted, 'A')
-connect(caustics, '', lighted, 'B')
-lib.connect_material_property(lighted, '', unreal.MaterialProperty.MP_BASE_COLOR)
+if not lib.connect_material_property(mixed, '', unreal.MaterialProperty.MP_BASE_COLOR):
+    raise RuntimeError('Cannot connect scanned lake bed')
 
 lib.recompile_material(mat)
 unreal.EditorAssetLibrary.save_loaded_asset(mat)
