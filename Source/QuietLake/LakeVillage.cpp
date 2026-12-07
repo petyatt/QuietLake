@@ -1,4 +1,5 @@
 #include "LakeVillage.h"
+#include "LakeVillageFences.h"
 #include "LakeMap.h"
 #include "LakeWeather.h"
 #include "Camera/CameraActor.h"
@@ -295,20 +296,12 @@ void ALakeVillage::Build()
         if (Plot.IsShop())
         {
             Building(TEXT("WoodShed"), At(-620, 560), Yaw - 70, FVector(0.46f));
-            Fence(TEXT("RailFence"), At(260, 810), At(-850, 810));
             Plant(TEXT("Alder_A"), At(-720, -640), 0.36f, true);
             Plant(TEXT("Shrub_B"), At(380, 640), 0.29f);
             continue;
         }
 
         const float W = Plot.HalfWidth;
-        const FVector2D FL = At(Plot.Front, -W), FR = At(Plot.Front, W);
-        const FVector2D BL = At(-Plot.Back, -W), BR = At(-Plot.Back, W);
-        Fence(TEXT("Fence"), FL, At(Plot.Front, -145));
-        Fence(TEXT("Fence"), At(Plot.Front, 145), FR);
-        Fence(TEXT("RailFence"), BL, BR);
-        Fence(TEXT("Fence"), FL, BL);
-        Fence(TEXT("RailFence"), FR, BR);
         Garden(Plot, I);
         const int32 Kind = I % UE_ARRAY_COUNT(Sheds);
         Building(Sheds[Kind], Plot.Shed(), Yaw - 90, FVector(Kind == 3 ? 0.38f : 0.90f));
@@ -329,6 +322,9 @@ void ALakeVillage::Build()
         }
     }
 
+    for (const LakeVillageFences::FSpan& Span : LakeVillageFences::Layout())
+        Fence(Span.bStreetSide ? TEXT("Fence") : TEXT("RailFence"), Span.Start, Span.End);
+
     // Irregular verge planting stays away from junctions, gates, and the fenced lots.
     TArray<FVector2D> VergePlants;
     for (const LakeMap::FVillagePath& Path : V.Paths)
@@ -343,11 +339,13 @@ void ALakeVillage::Build()
                 if (Random.FRand() < 0.26f) continue;
                 const FVector2D P = Path.Line[I] + Across * (Sign * (Path.Width * 0.5f + Random.FRandRange(145, 310)));
                 if (P.X < -3800 || P.Y > 18800 || LakeMap::VillageYard(P, 155)
-                    || LakeMap::VillagePaved(P, 90) || LakeMap::ShoreDistance(P.X, P.Y) > -550) continue;
+                    || LakeMap::VillagePaved(P, 90) || LakeVillageFences::IsNear(P, 155)
+                    || LakeMap::ShoreDistance(P.X, P.Y) > -550) continue;
                 if (VergePlants.ContainsByPredicate([&P](const FVector2D& Other) { return FVector2D::DistSquared(P, Other) < FMath::Square(405.0f); }))
                     continue;
                 VergePlants.Add(P);
-                if (Random.FRand() < 0.22f && !LakeMap::VillageYard(P, 380) && !LakeMap::VillagePaved(P, 215))
+                if (Random.FRand() < 0.22f && !LakeMap::VillageYard(P, 380) && !LakeMap::VillagePaved(P, 215)
+                    && !LakeVillageFences::IsNear(P, 240))
                     Plant(TEXT("Birch_B"), P, Random.FRandRange(0.27f, 0.40f), true);
                 Prop(TEXT("Flowers"), P + Across * (Sign * 55), Random.FRandRange(0, 360), 0.42f);
             }
@@ -409,7 +407,9 @@ void ALakeVillage::RunPreview()
         FTimerHandle Position;
         GetWorldTimerManager().SetTimer(Position, [this, Eye, Target, Fov]
         {
-            if (auto* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, (Target - Eye).Rotation()))
+            const FRotator View = Eye.X == Target.X && Eye.Y == Target.Y
+                ? FRotator(-90, 90, 0) : (Target - Eye).Rotation();
+            if (auto* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, View))
             {
                 Cam->GetCameraComponent()->SetFieldOfView(Fov);
                 if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
@@ -426,8 +426,18 @@ void ALakeVillage::RunPreview()
             FScreenshotRequest::RequestScreenshot(Output, false, false);
         }, At + 2.0f, false);
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("VillageFencesPreview")))
+    {
+        const FVector2D Street(4950, 15800), Houses(4950, 19850);
+        Shot(TEXT("Village_Fences_Top.png"), FVector(2700, 12800, 30800), FVector(2700, 12800, 0), 77, 6);
+        Shot(TEXT("Village_Fences_Street.png"), FVector(Street, Ground(Street) + 780),
+            FVector(Houses, Ground(Houses) + 140), 81, 10);
+        FTimerHandle Exit;
+        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 15.0f, false);
+        return;
+    }
     const LakeMap::FPier& Pier = LakeMap::Pier();
-    const auto& Shop = V.Plots.Last();
+    const auto& Shop = *V.Plots.FindByPredicate([](const LakeMap::FVillagePlot& Plot) { return Plot.IsShop(); });
     if (FParse::Param(FCommandLine::Get(), TEXT("VillageLawnPreview")))
     {
         const auto& Yard = V.Plots[1];

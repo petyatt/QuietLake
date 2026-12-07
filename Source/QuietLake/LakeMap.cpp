@@ -1011,6 +1011,9 @@ const FVillage& LakeMap::Village()
         Plot(2, At(63, 67), 1, 1000, 860, 1050);
         Plot(3, At(-54, 154), BackLane, 1200, 920, 1480);
         Plot(0, At(-2, 118), 0, 900, 900, 1050);
+        // The two new plots face the lane on the north side of the village.
+        Plot(6, At(76, 208), BackLane, 1060, 920, 1200);
+        Plot(1, At(23.5f, 194), BackLane, 1120, 980, 1300);
         return V;
     }();
     return Instance;

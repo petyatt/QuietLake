@@ -1,7 +1,48 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "LakeTestCommon.h"
 #include "LakeBottom.h"
+#include "LakeVillageFences.h"
 #include "Engine/StaticMesh.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeVillageFencesTest, "QuietLake.World.VillageFences",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeVillageFencesTest::RunTest(const FString& Parameters)
+{
+    const auto Spans = LakeVillageFences::Layout();
+    const auto& Paths = LakeMap::Village().Paths;
+    TestTrue(TEXT("The village has fence spans"), Spans.Num() > 12);
+    TSet<TPair<FIntPoint, FIntPoint>> Seen;
+    for (const LakeVillageFences::FSpan& Span : Spans)
+    {
+        const FIntPoint A(FMath::RoundToInt(Span.Start.X), FMath::RoundToInt(Span.Start.Y));
+        const FIntPoint B(FMath::RoundToInt(Span.End.X), FMath::RoundToInt(Span.End.Y));
+        const TPair<FIntPoint, FIntPoint> Key(A, B);
+        if (A == B || Seen.Contains(Key) || Seen.Contains({ B, A }))
+        {
+            AddError(FString::Printf(TEXT("Duplicate or empty fence at %s"), *Span.Start.ToString()));
+            return false;
+        }
+        Seen.Add(Key);
+        const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector2D::Distance(Span.Start, Span.End) / 35.0));
+        for (int32 I = 0; I <= Steps; ++I)
+        {
+            const FVector2D P = FMath::Lerp(Span.Start, Span.End, double(I) / Steps);
+            if (LakeMap::ShoreDistance(P.X, P.Y) >= -20.0f)
+            {
+                AddError(FString::Printf(TEXT("Fence reaches the water at %s"), *P.ToString()));
+                return false;
+            }
+            for (const LakeMap::FVillagePath& Path : Paths)
+            {
+                const float Limit = Path.Width * 0.5f + (Path.bRoad ? 50.0f : 10.0f);
+                if (Path.DistanceTo(P, Limit) >= Limit) continue;
+                AddError(FString::Printf(TEXT("Fence intersects a road or footpath at %s"), *P.ToString()));
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeWeatherMoodTest, "QuietLake.Fishing.WeatherMood", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLakeWeatherMoodTest::RunTest(const FString& Parameters)
