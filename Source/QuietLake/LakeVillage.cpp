@@ -283,8 +283,15 @@ void ALakeVillage::Build()
         const FVector2D F = Plot.Facing;
         const float Yaw = YawOf(F);
         auto At = [&](float Ahead, float Across) { return Plot.At(Ahead, Across); };
-        const FString Name = Plot.IsShop() ? TEXT("Shop") : FString::Printf(TEXT("House%02d"), Plot.HouseVariant);
-        Building(*Name, Plot.House, Yaw - 90.0f, FVector(Plot.HouseScale), &Plot.PorchFoot, 0.47f);
+        const FString Name = Plot.IsShop() ? TEXT("Shop") :
+            Plot.IsCabin() ? TEXT("Cabin") : FString::Printf(TEXT("House%02d"), Plot.HouseVariant);
+        Building(*Name, Plot.House, Yaw - 90.0f, FVector(Plot.HouseScale), &Plot.PorchFoot,
+            Plot.IsCabin() ? 0.86f : 0.47f);
+        if (Plot.IsCabin())
+        {
+            Garden(Plot, I);
+            continue;
+        }
         auto FlowerBed = [&](float Along, float Side)
         {
             const FVector2D P = At(Along, Side);
@@ -356,14 +363,7 @@ void ALakeVillage::Build()
     Plant(TEXT("Shrub_A"), { 9100, 6510 }, 0.41f);
     Plant(TEXT("Shrub_B"), { 9290, 6350 }, 0.34f);
 
-    // The narrow bank beyond the inlet holds gardens and sheds, with open access to the water.
-    const FVector2D WoodLot(-8500, 15650), Cabin = LakeMap::CabinLocation;
-    const FVector2D CabinStep = Cabin + FVector2D(70, 225).GetRotated(LakeMap::CabinYaw) * LakeMap::CabinScale;
-    Building(TEXT("WoodShed"), WoodLot, -25, FVector(1));
-    Building(TEXT("Cabin"), Cabin, LakeMap::CabinYaw, FVector(LakeMap::CabinScale), &CabinStep);
-    for (int32 I = 0; I < 4; ++I)
-        Prop(TEXT("Vegetables"), Cabin + FVector2D(510 + I * 180, -170), -10);
-    Fence(TEXT("RailFence"), Cabin + FVector2D(270, -380), Cabin + FVector2D(1220, -380));
+    Building(TEXT("WoodShed"), FVector2D(-8500, 15650), -25, FVector(1));
 
     // A few rocks and reeds away from the pier approach and casting lanes.
     const FVector2D ShoreSamples[] = { { 7300, 2700 }, { 6200, 3100 }, { 1400, 2800 },

@@ -85,9 +85,7 @@ namespace LakeMap
 
     /** The lakeside village. Positions and widths are in cm. */
     constexpr float VillageDoorHeight = 205.0f;
-    inline const FVector2D CabinLocation(-13450, 16000);
-    constexpr float CabinYaw = -30.0f;
-    constexpr float CabinScale = VillageDoorHeight / 127.0f; // Threshold to lintel on SM_Cabin.
+    constexpr int32 VillageCabinVariant = 9;
     struct FVillagePlot
     {
         FVector2D House;
@@ -101,6 +99,7 @@ namespace LakeMap
         FVector2D PorchFoot; // World XY at the lowest step.
 
         bool IsShop() const { return HouseVariant == 0; }
+        bool IsCabin() const { return HouseVariant == VillageCabinVariant; }
         FVector2D Across() const { return FVector2D(-Facing.Y, Facing.X); }
         FVector2D At(float Along, float Side) const { return House + Facing * Along + Across() * Side; }
         FVector2D Local(const FVector2D& P) const

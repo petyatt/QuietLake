@@ -893,12 +893,9 @@ bool LakeMap::VillagePaved(const FVector2D& P, float PathMargin)
     {
         const FVector2D Local = Plot.Local(P);
         if (FMath::Abs(Local.X) < Plot.HouseHalfSize.X && FMath::Abs(Local.Y) < Plot.HouseHalfSize.Y) return true;
-        if (!Plot.IsShop() && (Plot.Garden().ExpandBy(27).IsInside(Local) || FVector2D::Distance(P, Plot.Shed()) < 190)) return true;
+        if (!Plot.IsShop() && Plot.Garden().ExpandBy(27).IsInside(Local)) return true;
+        if (!Plot.IsShop() && !Plot.IsCabin() && FVector2D::Distance(P, Plot.Shed()) < 190) return true;
     }
-    // The cabin and its kitchen beds beyond the inlet.
-    const FVector2D CabinLocal = (P - CabinLocation).GetRotated(-CabinYaw) / CabinScale;
-    if (FMath::Abs(CabinLocal.X) < 190 && FMath::Abs(CabinLocal.Y) < 235) return true;
-    if (P.X > -13120 && P.X < -12230 && FMath::Abs(P.Y - 15830.0f) < 150.0f) return true;
     return false;
 }
 
@@ -979,8 +976,10 @@ const FVillage& LakeMap::Village()
                 { 142,  850, 1100, 415, -375, false },
                 { 170,  800,  731, 275,  105, true  },
                 { 143,  950,  728, 465,  140, false },
-                { 163,  830,  666, 405,  125, false }
+                { 163,  830,  666, 405,  125, false },
+                { 127,  470,  380, 225,  -70, false }  // Cabin
             };
+            static_assert(UE_ARRAY_COUNT(Models) == VillageCabinVariant + 1);
             const FHouseDimensions& Model = Models[Variant];
             const float Scale = VillageDoorHeight / Model.DoorHeight;
             const FVector2D HalfSize = FVector2D(Model.Depth, Model.Width) * (0.5f * Scale);
@@ -1003,7 +1002,7 @@ const FVillage& LakeMap::Village()
         Plot(2, At(59, 150), 0, 1130, 1140, 1700);
         Plot(3, At(27, 120), 0, 1110, 1030, 1680);
         Plot(4, At(98, 119), 1, 1010, 840, 1280);
-        Plot(5, At(78, 90), 0, 1050, 900, 1240);
+        Plot(5, At(79, 94.1f), 0, 1050, 870, 1240);
         Plot(6, At(5, 73), 0, 1050, 950, 1500);
         Plot(7, At(132, 68), 1, 1050, 920, 1680);
         Plot(8, At(132, 101), 1, 1100, 1050, 1700);
@@ -1014,6 +1013,7 @@ const FVillage& LakeMap::Village()
         // The two new plots face the lane on the north side of the village.
         Plot(6, At(76, 208), BackLane, 1060, 920, 1200);
         Plot(1, At(23.5f, 194), BackLane, 1120, 980, 1300);
+        Plot(VillageCabinVariant, At(-31.9f, 90.7f), 0, 850, 900, 1070);
         return V;
     }();
     return Instance;
