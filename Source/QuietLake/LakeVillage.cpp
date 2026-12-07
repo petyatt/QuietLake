@@ -20,6 +20,8 @@
 
 namespace
 {
+    constexpr int32 WoodDetailPilotPlot = 2;
+
     float Ground(const FVector2D& P) { return LakeMap::Ground(P.X, P.Y); }
     float YawOf(const FVector2D& Dir) { return FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)); }
 
@@ -57,6 +59,8 @@ void ALakeVillage::Build()
     UMaterialInterface* Footpath = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Path.M_Path"));
     UMaterialInterface* Soil = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Village/Lakeside/M_GardenSoil.M_GardenSoil"));
+    UMaterialInterface* WoodDetail = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Village/Lakeside/M_House03_WoodDetail.M_House03_WoodDetail"));
     auto GroundMesh = [this](UMaterialInterface* Material, const TArray<FVector>& Verts, const TArray<int32>& Tris,
         const TArray<FVector>& Normals, const TArray<FVector2D>& UVs, const TArray<FProcMeshTangent>& Tangents)
     {
@@ -105,23 +109,25 @@ void ALakeVillage::Build()
 
     // Repeated fences, plants and small props use one component per mesh.
     TMap<FString, UHierarchicalInstancedStaticMeshComponent*> Groups;
-    auto Group = [this, &Groups](const FString& Path, bool bCollision)
+    auto Group = [this, &Groups](const FString& Path, bool bCollision, UMaterialInterface* Material = nullptr)
     {
-        if (auto* const* Existing = Groups.Find(Path)) return *Existing;
+        const FString Key = Material ? Path + TEXT("|") + Material->GetPathName() : Path;
+        if (auto* const* Existing = Groups.Find(Key)) return *Existing;
         UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
         if (!Mesh)
         {
             UE_LOG(LogTemp, Error, TEXT("QUIET_LAKE_LAKESIDE missing mesh %s"), *Path);
-            Groups.Add(Path, nullptr);
+            Groups.Add(Key, nullptr);
             return static_cast<UHierarchicalInstancedStaticMeshComponent*>(nullptr);
         }
         auto* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
         C->SetupAttachment(RootComponent);
         C->SetStaticMesh(Mesh);
+        if (Material) C->SetMaterial(0, Material);
         C->SetCollisionProfileName(bCollision ? TEXT("BlockAll") : TEXT("NoCollision"));
         AddInstanceComponent(C);
         C->RegisterComponent();
-        Groups.Add(Path, C);
+        Groups.Add(Key, C);
         return C;
     };
     auto Prop = [&Group](const TCHAR* Name, const FVector2D& P, float Yaw, float Scale = 1.0f, bool bCollision = false)
@@ -171,9 +177,9 @@ void ALakeVillage::Build()
         }
     };
     auto Building = [&](const TCHAR* Name, const FVector2D& P, float Yaw, const FVector& Scale,
-        const FVector2D* PorchFoot = nullptr, float FrontWall = 0.86f)
+        const FVector2D* PorchFoot = nullptr, float FrontWall = 0.86f, UMaterialInterface* Material = nullptr)
     {
-        auto* C = Group(VillageMesh(Name), true);
+        auto* C = Group(VillageMesh(Name), true, Material);
         if (!C) return;
         const FBoxSphereBounds Bounds = C->GetStaticMesh()->GetBounds();
         const FVector Half = Bounds.BoxExtent * Scale;
@@ -286,7 +292,8 @@ void ALakeVillage::Build()
         const FString Name = Plot.IsShop() ? TEXT("Shop") :
             Plot.IsCabin() ? TEXT("Cabin") : FString::Printf(TEXT("House%02d"), Plot.HouseVariant);
         Building(*Name, Plot.House, Yaw - 90.0f, FVector(Plot.HouseScale), &Plot.PorchFoot,
-            Plot.IsCabin() ? 0.86f : 0.47f);
+            Plot.IsCabin() ? 0.86f : 0.47f,
+            I == WoodDetailPilotPlot && Plot.HouseVariant == 3 ? WoodDetail : nullptr);
         if (Plot.IsCabin())
         {
             Garden(Plot, I);
@@ -517,15 +524,18 @@ void ALakeVillage::RunPreview()
         const FVector2D ShedEye = Shed + Plot.Facing * 470 - Plot.Across() * 185;
         Shot(TEXT("VillageTextures_Shed.png"), FVector(ShedEye, Ground(ShedEye) + 170),
             FVector(Shed, Ground(Shed) + 150), 65, 8);
-        const auto& House = V.Plots[2];
+        const auto& House = V.Plots[WoodDetailPilotPlot];
         const FVector2D HouseEye = House.At(-120, 780);
         Shot(TEXT("VillageTextures_House.png"), FVector(HouseEye, Ground(HouseEye) + 190),
             FVector(House.House, Ground(House.House) + 215), 65, 12);
         const FVector2D RoofEye = House.At(-480, 360);
         Shot(TEXT("VillageTextures_Roof.png"), FVector(RoofEye, Ground(RoofEye) + 640),
             FVector(House.At(-60, 0), Ground(House.House) + 460), 67, 16);
+        const FVector2D StreetEye = House.At(1380, -460);
+        Shot(TEXT("VillageTextures_Street.png"), FVector(StreetEye, Ground(StreetEye) + 170),
+            FVector(House.House, Ground(House.House) + 200), 61, 20);
         FTimerHandle Exit;
-        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 21.0f, false);
+        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 25.0f, false);
         return;
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("VillageDetails")))

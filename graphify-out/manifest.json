@@ -66,22 +66,22 @@
     "semantic_hash": "d3c8e0a7bdec82a4f8f7dd558e2c2a06"
   },
   "Source/QuietLake/LakeBench.cpp": {
-    "mtime": 1794802108.9035857,
-    "seen": 1795676911.862147,
-    "ast_hash": "22d16b2d212cbfda328ba1e52fd82b51",
+    "mtime": 1795701745.3816113,
+    "seen": 1796628842.2900782,
+    "ast_hash": "476ea2e02f1c5956c311018ed261925c",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeBiomes.cpp": {
-    "mtime": 1794327900.8864563,
-    "seen": 1794732678.4821703,
-    "ast_hash": "a8721e980c8298d77b4e8f2692f2a78d",
-    "semantic_hash": "a8721e980c8298d77b4e8f2692f2a78d"
+    "mtime": 1796042175.3083062,
+    "seen": 1796628842.2900782,
+    "ast_hash": "799a2a4e8e18e4cfd6f82ce783790b79",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeBiomes.h": {
-    "mtime": 1794327900.599022,
-    "seen": 1794732678.4821703,
-    "ast_hash": "be09fe74411fc79382e50ba7872918dc",
-    "semantic_hash": "be09fe74411fc79382e50ba7872918dc"
+    "mtime": 1796042170.5871332,
+    "seen": 1796628842.2900782,
+    "ast_hash": "0f881a9a82d4b84de488d672d013cd22",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeBirds.cpp": {
     "mtime": 1793706813.4759862,
@@ -96,15 +96,15 @@
     "semantic_hash": "ad2202a3c44e01173666d5055bc2abbf"
   },
   "Source/QuietLake/LakeEnvironment.cpp": {
-    "mtime": 1795672053.769659,
-    "seen": 1795676911.862147,
-    "ast_hash": "ee4f4fb964acc5763ae65a3f1562817d",
+    "mtime": 1796486016.8813398,
+    "seen": 1796628842.2900782,
+    "ast_hash": "31bbc820f8ca4ada27a13a3af9c5c0da",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeFish.cpp": {
-    "mtime": 1795672098.46505,
-    "seen": 1795676911.862147,
-    "ast_hash": "510481d4654aa1406c433d79e7947b34",
+    "mtime": 1795700609.1003754,
+    "seen": 1796628842.2900782,
+    "ast_hash": "e3e07c0e1180e654c07001fafc2b65f3",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeFish.h": {
@@ -144,15 +144,15 @@
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeGame.cpp": {
-    "mtime": 1794824686.1267002,
-    "seen": 1795676911.862147,
-    "ast_hash": "ade0e2a921c98cb944eb6aa8bd7c370b",
+    "mtime": 1796486100.7586496,
+    "seen": 1796628842.2900782,
+    "ast_hash": "06592ceb893a91b4e7fd261d4d3241df",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeGame.h": {
-    "mtime": 1794824685.9418924,
-    "seen": 1795676911.862147,
-    "ast_hash": "b431f8a39001aa3536544bfb0f869bf5",
+    "mtime": 1796486100.6175666,
+    "seen": 1796628842.2900782,
+    "ast_hash": "d996be91bc0388ca2b885e956664934d",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeHUD.cpp": {
@@ -180,52 +180,52 @@
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeLife.cpp": {
-    "mtime": 1795672028.463946,
-    "seen": 1795676911.862147,
+    "mtime": 1796290840.2429738,
+    "seen": 1796628842.2900782,
     "ast_hash": "61f3eb0bf895e1d933713bcc7b8fbd4a",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeLife.h": {
-    "mtime": 1795672028.4649465,
-    "seen": 1795676911.862147,
+    "mtime": 1796290840.2439735,
+    "seen": 1796628842.2900782,
     "ast_hash": "13b1d20a0133dda8119997613414dced",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeMap.cpp": {
-    "mtime": 1795670776.7306805,
-    "seen": 1795676911.862147,
-    "ast_hash": "909774094735575f348ce83f6719ae0c",
+    "mtime": 1796619580.9447937,
+    "seen": 1796628842.2900782,
+    "ast_hash": "1844d02122855c3ba9d82a01fc413cc4",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeMap.h": {
-    "mtime": 1795670776.731183,
-    "seen": 1795676911.862147,
-    "ast_hash": "bd5e2c1aa30eba91be8c80a30f6a6056",
+    "mtime": 1796135116.9199698,
+    "seen": 1796628842.2900782,
+    "ast_hash": "f12acb374c5c1d384053c8a58c573fe7",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeMenu.cpp": {
-    "mtime": 1794752403.7903962,
-    "seen": 1794795034.321439,
-    "ast_hash": "da7a07a9f0a7059e2a3747d763bf36d4",
-    "semantic_hash": "da7a07a9f0a7059e2a3747d763bf36d4"
+    "mtime": 1796486809.274155,
+    "seen": 1796628842.2900782,
+    "ast_hash": "817bb8c5557f47fad1394771a3537b1c",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeMenu.h": {
-    "mtime": 1792906247.2146256,
-    "seen": 1794732678.4821703,
-    "ast_hash": "1a7e9125aa75f6e6ff8469c1dde5b462",
-    "semantic_hash": "1a7e9125aa75f6e6ff8469c1dde5b462"
+    "mtime": 1796486708.7991934,
+    "seen": 1796628842.2900782,
+    "ast_hash": "2d4abe090112d085949885416a51bec0",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakePreviews.cpp": {
-    "mtime": 1794755172.66077,
-    "seen": 1794795034.321439,
-    "ast_hash": "f02cec7a0249457578f3b1fe37a1226a",
-    "semantic_hash": "f02cec7a0249457578f3b1fe37a1226a"
+    "mtime": 1796486220.5800703,
+    "seen": 1796628842.2900782,
+    "ast_hash": "a83328e091b5e9da53331f9c22f4e04e",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeRipples.cpp": {
-    "mtime": 1794752723.3641481,
-    "seen": 1794795034.321439,
-    "ast_hash": "ba9a659b9bd250a60d4d39ef05ca2eb7",
-    "semantic_hash": "ba9a659b9bd250a60d4d39ef05ca2eb7"
+    "mtime": 1796356412.9766467,
+    "seen": 1796628842.2900782,
+    "ast_hash": "97f4de7d8d5e49e2e38bde24d054c623",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeRipples.h": {
     "mtime": 1794755172.66077,
@@ -234,15 +234,15 @@
     "semantic_hash": "58e0a6ad0bbede578c2e46ab0ad9aca6"
   },
   "Source/QuietLake/LakeRod.cpp": {
-    "mtime": 1794824686.6882622,
-    "seen": 1795676911.862147,
-    "ast_hash": "484dd763e813c03d31a1a39b2b343387",
+    "mtime": 1795701976.386067,
+    "seen": 1796628842.2900782,
+    "ast_hash": "ec5f667c8527ba55a759d46d98e18f47",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeRod.h": {
-    "mtime": 1794824686.4835508,
-    "seen": 1795676911.862147,
-    "ast_hash": "272c6ee584c0ca350e06862c72419379",
+    "mtime": 1795699050.0791056,
+    "seen": 1796628842.2900782,
+    "ast_hash": "67e535f91602f843202858ad45b9c6b3",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeRodCase.cpp": {
@@ -258,9 +258,9 @@
     "semantic_hash": "f2be02cc3452b4977cd746886a6a255d"
   },
   "Source/QuietLake/LakeRods.cpp": {
-    "mtime": 1794824944.55092,
-    "seen": 1795676911.862147,
-    "ast_hash": "b6696c0449c039d638a4bd963c9e64a2",
+    "mtime": 1796486017.253216,
+    "seen": 1796628842.2900782,
+    "ast_hash": "bb6739a918f69e45a994f694055a3941",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeSwimLab.cpp": {
@@ -294,10 +294,10 @@
     "semantic_hash": "2bff4cd3df180d6a1887c50f19be5bd1"
   },
   "Source/QuietLake/LakeVillage.cpp": {
-    "mtime": 1794368325.4321268,
-    "seen": 1794732678.4821703,
-    "ast_hash": "7f08f3ca117f659d48c7b66e806c8b55",
-    "semantic_hash": "7f08f3ca117f659d48c7b66e806c8b55"
+    "mtime": 1796619708.4823468,
+    "seen": 1796628842.2900782,
+    "ast_hash": "fcf90a9b4117c7d1a1e52bf34397df21",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeVillage.h": {
     "mtime": 1794235934.793872,
@@ -318,22 +318,22 @@
     "semantic_hash": "983a18891f120b375f981153f844db7b"
   },
   "Source/QuietLake/LakeWeather.cpp": {
-    "mtime": 1794158105.5563686,
-    "seen": 1794732678.4821703,
-    "ast_hash": "a3503228a9381bf5347d7ea2f4f3bc4d",
-    "semantic_hash": "a3503228a9381bf5347d7ea2f4f3bc4d"
+    "mtime": 1796486730.308968,
+    "seen": 1796628842.2900782,
+    "ast_hash": "1a74611051b73a0dc3882c532948b24d",
+    "semantic_hash": ""
   },
   "Source/QuietLake/LakeWeather.h": {
-    "mtime": 1795444314.3095515,
-    "seen": 1795676911.862147,
-    "ast_hash": "17682e3c448ec612254ccae16f0eb951",
+    "mtime": 1796485772.5417745,
+    "seen": 1796628842.2900782,
+    "ast_hash": "0e83930893ec27aadc9485b47a9c6d07",
     "semantic_hash": ""
   },
   "Source/QuietLake/QuietLake.Build.cs": {
-    "mtime": 1794632695.550181,
-    "seen": 1794732678.4821703,
-    "ast_hash": "26cfcdda94a7f46a61501e1b933702c1",
-    "semantic_hash": "26cfcdda94a7f46a61501e1b933702c1"
+    "mtime": 1796486708.657413,
+    "seen": 1796628842.2900782,
+    "ast_hash": "8e05ae657c120ba6d52a6ca60e7e557f",
+    "semantic_hash": ""
   },
   "Source/QuietLake/QuietLake.cpp": {
     "mtime": 1792862834.3490517,
@@ -354,16 +354,16 @@
     "semantic_hash": "082f2bd10f04dbd947917ac5a9222d85"
   },
   "Tools/Build.ps1": {
-    "mtime": 1792862912.7766788,
-    "seen": 1794732678.4821703,
-    "ast_hash": "2b62d5f3d1b2bd34f6581507e1dfbab0",
-    "semantic_hash": "2b62d5f3d1b2bd34f6581507e1dfbab0"
+    "mtime": 1795927743.5678196,
+    "seen": 1796628842.2900782,
+    "ast_hash": "027e95603f673bfc5941241175d6f269",
+    "semantic_hash": ""
   },
   "Tools/BuildLakeBiomes.py": {
-    "mtime": 1794327901.2199645,
-    "seen": 1794732678.4821703,
-    "ast_hash": "155f0da5b25e06a66d0810bac93856ad",
-    "semantic_hash": "155f0da5b25e06a66d0810bac93856ad"
+    "mtime": 1796042189.1988046,
+    "seen": 1796628842.2900782,
+    "ast_hash": "617956bcb4824130c5b768f3816e2c70",
+    "semantic_hash": ""
   },
   "Tools/BuildLakeLevel.py": {
     "mtime": 1794796295.6928566,
@@ -372,10 +372,10 @@
     "semantic_hash": ""
   },
   "Tools/CopyMannequin.ps1": {
-    "mtime": 1792901717.3258595,
-    "seen": 1794732678.4821703,
-    "ast_hash": "59d5c6998b35011ae943e4199182e276",
-    "semantic_hash": "59d5c6998b35011ae943e4199182e276"
+    "mtime": 1795927743.5758238,
+    "seen": 1796628842.2900782,
+    "ast_hash": "a08c6613b6e103b95a5df8a4c9e95320",
+    "semantic_hash": ""
   },
   "Tools/CreateCloudMaterial.py": {
     "mtime": 1794073079.6814833,
@@ -396,10 +396,10 @@
     "semantic_hash": "b5c07976223e2b50ab2b2609ca27431e"
   },
   "Tools/CreateGrownPlants.py": {
-    "mtime": 1793960750.7122889,
-    "seen": 1794732678.4821703,
-    "ast_hash": "435dc4af1566f79fcd99d82bed1998e9",
-    "semantic_hash": "435dc4af1566f79fcd99d82bed1998e9"
+    "mtime": 1795928783.0761187,
+    "seen": 1796628842.2900782,
+    "ast_hash": "6c3cf9151062c09529aa1bffaa8a84ff",
+    "semantic_hash": ""
   },
   "Tools/CreateLifeAssets.py": {
     "mtime": 1793028140.8459358,
@@ -414,28 +414,28 @@
     "semantic_hash": "21d91cb54156954935607cfa4000a40b"
   },
   "Tools/CreateNightSky.py": {
-    "mtime": 1793610074.203458,
-    "seen": 1794732678.4821703,
-    "ast_hash": "59946e5959c8bf219a74a3cfc31dbf9b",
-    "semantic_hash": "59946e5959c8bf219a74a3cfc31dbf9b"
+    "mtime": 1796484146.5690432,
+    "seen": 1796628842.2900782,
+    "ast_hash": "927e92c76c3c00bdf33879e25380a72f",
+    "semantic_hash": ""
   },
   "Tools/CreateTerrainMaterial.py": {
-    "mtime": 1794326808.9747164,
-    "seen": 1794732678.4821703,
-    "ast_hash": "ddda328877859bb532f7d98840487aeb",
-    "semantic_hash": "ddda328877859bb532f7d98840487aeb"
+    "mtime": 1796270426.1077502,
+    "seen": 1796628842.2900782,
+    "ast_hash": "d3e54d717ccc83bbaad022206b616e48",
+    "semantic_hash": ""
   },
   "Tools/CreateTrackMaterials.py": {
-    "mtime": 1794327922.022125,
-    "seen": 1794732678.4821703,
-    "ast_hash": "b39e6182452635e91162f00daafe32c0",
-    "semantic_hash": "b39e6182452635e91162f00daafe32c0"
+    "mtime": 1796222435.869039,
+    "seen": 1796628842.2900782,
+    "ast_hash": "d12bbf3160555dc7631958854904deb8",
+    "semantic_hash": ""
   },
   "Tools/CreateWeatherAssets.py": {
-    "mtime": 1793710384.93067,
-    "seen": 1794732678.4821703,
-    "ast_hash": "2f0c8b8f009f66c968c35febeff57642",
-    "semantic_hash": "2f0c8b8f009f66c968c35febeff57642"
+    "mtime": 1796483444.8895373,
+    "seen": 1796628842.2900782,
+    "ast_hash": "15033561bc15725942f884f9f0c82016",
+    "semantic_hash": ""
   },
   "Tools/CreateWoodMaterials.py": {
     "mtime": 1793114408.2107284,
@@ -498,10 +498,10 @@
     "semantic_hash": "8da5a2a31b49578f201c0b5a026eabe1"
   },
   "Tools/GenerateLakeWeeds.py": {
-    "mtime": 1794189675.1620655,
-    "seen": 1794732678.4821703,
-    "ast_hash": "857daa005bfe1dcf1fc498a17bd4c1e5",
-    "semantic_hash": "857daa005bfe1dcf1fc498a17bd4c1e5"
+    "mtime": 1795969972.4196222,
+    "seen": 1796628842.2900782,
+    "ast_hash": "e0b78d42ec7f05d66fbe578aa0e02fc7",
+    "semantic_hash": ""
   },
   "Tools/GenerateLifeSounds.py": {
     "mtime": 1793027008.3574865,
@@ -552,10 +552,10 @@
     "semantic_hash": "2d0288d081364f6d591d29275ffc4506"
   },
   "Tools/GenerateWeatherModels.py": {
-    "mtime": 1792936277.4090006,
-    "seen": 1794732678.4821703,
-    "ast_hash": "0b5b37c4c641d7d61781341e91269a7d",
-    "semantic_hash": "0b5b37c4c641d7d61781341e91269a7d"
+    "mtime": 1796357058.9607196,
+    "seen": 1796628842.2900782,
+    "ast_hash": "a5c24b3c51090f16f22249fd32b956b0",
+    "semantic_hash": ""
   },
   "Tools/GeneratedBottom/Meshes/manifest.json": {
     "mtime": 1793589081.1364336,
@@ -612,10 +612,10 @@
     "semantic_hash": "2a6a09f682f988cb8f77f298c69ca7c1"
   },
   "Tools/ImportLakeWeeds.py": {
-    "mtime": 1794189762.7818244,
-    "seen": 1794732678.4821703,
-    "ast_hash": "d4ba36c5cde1237f2fdc0716e7362a18",
-    "semantic_hash": "d4ba36c5cde1237f2fdc0716e7362a18"
+    "mtime": 1795969972.4206157,
+    "seen": 1796628842.2900782,
+    "ast_hash": "48c712d977037c66407a72b44c82da70",
+    "semantic_hash": ""
   },
   "Tools/ImportMeshyFish.py": {
     "mtime": 1793800129.576875,
@@ -654,16 +654,16 @@
     "semantic_hash": "23ac9b4e62d0d2ad0252b9cb10f34468"
   },
   "Tools/ImportPlants.py": {
-    "mtime": 1793460408.439771,
-    "seen": 1794732678.4821703,
-    "ast_hash": "4460867cb031edcacd008326ca23a839",
-    "semantic_hash": "4460867cb031edcacd008326ca23a839"
+    "mtime": 1796267345.5418549,
+    "seen": 1796628842.2900782,
+    "ast_hash": "9d5fcf99448fca1e4a998c5936dfdd8c",
+    "semantic_hash": ""
   },
   "Tools/ImportShorePlants.py": {
-    "mtime": 1794240040.9843757,
-    "seen": 1794732678.4821703,
-    "ast_hash": "f73d726252888a3d6809e49665ba89f3",
-    "semantic_hash": "f73d726252888a3d6809e49665ba89f3"
+    "mtime": 1796267254.940065,
+    "seen": 1796628842.2900782,
+    "ast_hash": "af1016b8e82c1668b1c06556fa3e1110",
+    "semantic_hash": ""
   },
   "Tools/ImportTackle.py": {
     "mtime": 1793805677.773287,
@@ -714,10 +714,10 @@
     "semantic_hash": "e53b5d076779e35c4c7cb0676d1415f4"
   },
   "Tools/Play.ps1": {
-    "mtime": 1792905762.8631215,
-    "seen": 1794732678.4821703,
-    "ast_hash": "722dc443d4666fd2a0c12267b09ecbda",
-    "semantic_hash": "722dc443d4666fd2a0c12267b09ecbda"
+    "mtime": 1795927743.5988276,
+    "seen": 1796628842.2900782,
+    "ast_hash": "8c2bdcd994811b982987942ef97223a1",
+    "semantic_hash": ""
   },
   "Tools/PrepareBottomProps.py": {
     "mtime": 1793591286.2266743,
@@ -768,10 +768,10 @@
     "semantic_hash": "a9dde5a8ddd94adafb659be7ad7254d6"
   },
   "Tools/PreviewScene.ps1": {
-    "mtime": 1793939928.4300628,
-    "seen": 1794732678.4821703,
-    "ast_hash": "66fe380b6cd95339df24498aff4ddb95",
-    "semantic_hash": "66fe380b6cd95339df24498aff4ddb95"
+    "mtime": 1795927743.6238272,
+    "seen": 1796628842.2900782,
+    "ast_hash": "a9180ef671a9ca2ed69a714f4029ca1a",
+    "semantic_hash": ""
   },
   "Tools/ProcessMeshyFish.py": {
     "mtime": 1793534875.108876,
@@ -798,22 +798,22 @@
     "semantic_hash": "ee0d978d7a86e7809d4b015686565599"
   },
   "Tools/TestNetwork.ps1": {
-    "mtime": 1794378025.41639,
-    "seen": 1794732678.4821703,
-    "ast_hash": "5957da3ff7ae0222dba40ef21470f98a",
-    "semantic_hash": "5957da3ff7ae0222dba40ef21470f98a"
+    "mtime": 1795927743.6118271,
+    "seen": 1796628842.2900782,
+    "ast_hash": "c1fdf010fd0967a5185231ba4599d199",
+    "semantic_hash": ""
   },
   "Tools/TestRodNetwork.ps1": {
-    "mtime": 1793165171.4881954,
-    "seen": 1794732678.4821703,
-    "ast_hash": "8ea25abf4e8da0aec08c53b1f15fd679",
-    "semantic_hash": "8ea25abf4e8da0aec08c53b1f15fd679"
+    "mtime": 1795927743.637835,
+    "seen": 1796628842.2900782,
+    "ast_hash": "c4ff620d5eef0954266af0ef99c29923",
+    "semantic_hash": ""
   },
   "Tools/TuneBankGrass.py": {
-    "mtime": 1793460408.7534757,
-    "seen": 1794732678.4821703,
-    "ast_hash": "91358c9ad438a56d3573b7050b11d51e",
-    "semantic_hash": "91358c9ad438a56d3573b7050b11d51e"
+    "mtime": 1796267345.7696505,
+    "seen": 1796628842.2900782,
+    "ast_hash": "5d66ba540dab4198a5d41c053e83870f",
+    "semantic_hash": ""
   },
   "Tools/TuneFishMaterials.py": {
     "mtime": 1793800675.149024,
@@ -852,10 +852,10 @@
     "semantic_hash": "e93de9d74c61b1ec88fd1a0e2299cc32"
   },
   "Tools/WireBedTextures.py": {
-    "mtime": 1793710543.41682,
-    "seen": 1794732678.4821703,
-    "ast_hash": "e01bc362e47ae6dfe9f450b0de48bed4",
-    "semantic_hash": "e01bc362e47ae6dfe9f450b0de48bed4"
+    "mtime": 1796270426.108749,
+    "seen": 1796628842.2900782,
+    "ast_hash": "4d337593b7ca6667d81d298b5646683e",
+    "semantic_hash": ""
   },
   "AGENTS.md": {
     "mtime": 1794376977.8208714,
@@ -870,9 +870,9 @@
     "semantic_hash": "91e4b96cd35ae23123a5f7a9a520e45e"
   },
   "CLAUDE.md": {
-    "mtime": 1795672200.6033623,
-    "seen": 1795676911.862147,
-    "ast_hash": "99a578ae0f398a8d3883a049884ed0d5",
+    "mtime": 1796290840.2279696,
+    "seen": 1796628842.2900782,
+    "ast_hash": "9b011fc776384f76806b1d66a1289756",
     "semantic_hash": ""
   },
   "Content/LiveFish/Species/README.md": {
@@ -882,9 +882,9 @@
     "semantic_hash": "d57a821d97165a194906b8c5c54b9e76"
   },
   "README.md": {
-    "mtime": 1795672200.4701471,
-    "seen": 1795676911.862147,
-    "ast_hash": "9d387ae38fd5ada517ba93a0c2237188",
+    "mtime": 1796290840.2389734,
+    "seen": 1796628842.2900782,
+    "ast_hash": "4ea30d9a85d0dcea40c1768d622dad29",
     "semantic_hash": ""
   },
   "Tools/BedTextures/LICENSE.md": {
@@ -906,9 +906,9 @@
     "semantic_hash": "056c5d85b0a7ce9765b297435321cd85"
   },
   "WORLD.md": {
-    "mtime": 1795672053.7726617,
-    "seen": 1795676911.862147,
-    "ast_hash": "c32a51bb8d031299403c1dc41adfc343",
+    "mtime": 1796290840.2469735,
+    "seen": 1796628842.2900782,
+    "ast_hash": "82bd27f0ce8d1cf7f0c43fb747c39fa9",
     "semantic_hash": ""
   },
   "Tools/GeneratedAudio/A_Birds.wav": {
@@ -1074,16 +1074,16 @@
     "semantic_hash": "6e24df11c74c14604067ec471f5d5178"
   },
   "Tools/CreateVillageWater.py": {
-    "mtime": 1794754282.5857942,
-    "seen": 1794795034.3224406,
-    "ast_hash": "4e3c752627662dd893fcabb46fdd500e",
-    "semantic_hash": "4e3c752627662dd893fcabb46fdd500e"
+    "mtime": 1796357123.701455,
+    "seen": 1796628842.2900782,
+    "ast_hash": "25cd33079e2b511e25655c8f5be5c9f3",
+    "semantic_hash": ""
   },
   "Tools/TuneVillageWater.py": {
-    "mtime": 1794754711.5638053,
-    "seen": 1794795034.3224406,
-    "ast_hash": "a3707e36d643164fa4fec865e13a707e",
-    "semantic_hash": "a3707e36d643164fa4fec865e13a707e"
+    "mtime": 1796036446.073997,
+    "seen": 1796628842.2900782,
+    "ast_hash": "93a54f512d0381545c5efd303182e0bf",
+    "semantic_hash": ""
   },
   "docs/fish-landing-fix.md": {
     "mtime": 1794758956.2336254,
@@ -1224,9 +1224,9 @@
     "semantic_hash": "7f39b44340363d7a64a62790ce0b9466"
   },
   "Source/QuietLake/LakeFishTest.cpp": {
-    "mtime": 1795630576.7443857,
-    "seen": 1795676911.862147,
-    "ast_hash": "9327af3d930ce32b6007ac2f1cd5805a",
+    "mtime": 1795700265.3839693,
+    "seen": 1796628842.2900782,
+    "ast_hash": "72092569f225aed18718b8a35047f206",
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeTestCommon.h": {
@@ -1236,9 +1236,9 @@
     "semantic_hash": ""
   },
   "Source/QuietLake/LakeWorldTest.cpp": {
-    "mtime": 1795623756.7712655,
-    "seen": 1795676911.862147,
-    "ast_hash": "c93b6b53382a991362fd70ca57d07424",
+    "mtime": 1796618692.0475147,
+    "seen": 1796628842.2900782,
+    "ast_hash": "d503ef028291bb3c1968170dd5411795",
     "semantic_hash": ""
   },
   "Tools/ImportFishDetail.py": {
@@ -1254,15 +1254,15 @@
     "semantic_hash": ""
   },
   "Tools/WorldBuild.ps1": {
-    "mtime": 1795622846.7691917,
-    "seen": 1795676911.862147,
-    "ast_hash": "536b3fe69f985396445fbab19d73c6c0",
+    "mtime": 1795927767.1280868,
+    "seen": 1796628842.2900782,
+    "ast_hash": "628da84e2c73c438fe08a04c1b4ebd76",
     "semantic_hash": ""
   },
   "docs/CHECKS.md": {
-    "mtime": 1795667702.2943258,
-    "seen": 1795676911.862147,
-    "ast_hash": "58e189629dc879aefd67d57dc18efc98",
+    "mtime": 1796290840.2489724,
+    "seen": 1796628842.2900782,
+    "ast_hash": "2e7335f2708e93e3b38fc665f041601e",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-11-16-fish-foraging.md": {
@@ -1329,6 +1329,102 @@
     "mtime": 1794822972.4923835,
     "seen": 1795676911.862147,
     "ast_hash": "004bae29abf09449c39b3e6d3d95776c",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeBottom.cpp": {
+    "mtime": 1795972306.962176,
+    "seen": 1796628842.2900782,
+    "ast_hash": "cea3b1d1890e59d80b31e3a1ad4b177e",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeBottom.h": {
+    "mtime": 1795970762.0183244,
+    "seen": 1796628842.2900782,
+    "ast_hash": "2b440537b9f6c32bfb94198d896aebd1",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeCampfire.cpp": {
+    "mtime": 1796486220.2865958,
+    "seen": 1796628842.2900782,
+    "ast_hash": "87d7595ba3a89f23f821c6da383a2e57",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeCampfire.h": {
+    "mtime": 1796485960.4074118,
+    "seen": 1796628842.2900782,
+    "ast_hash": "de9f62c776fae9ddd5c9b1776db701d4",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeVillageFences.cpp": {
+    "mtime": 1796619666.4908764,
+    "seen": 1796628842.2900782,
+    "ast_hash": "25f734c4862386ae528f700a6c3df5ca",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeVillageFences.h": {
+    "mtime": 1796618640.739686,
+    "seen": 1796628842.2900782,
+    "ast_hash": "7a6cd63cbc7bfada08a5f40f0397a023",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeWindTest.cpp": {
+    "mtime": 1796039869.5949593,
+    "seen": 1796628842.2900782,
+    "ast_hash": "cd264dfe3be6b6cea7df1e845981f018",
+    "semantic_hash": ""
+  },
+  "Source/QuietLake/LakeWindTest.h": {
+    "mtime": 1796039070.9418821,
+    "seen": 1796628842.2900782,
+    "ast_hash": "f8c9fb676fb78edf9f0f70a973efe747",
+    "semantic_hash": ""
+  },
+  "Tools/ApplyTreeWind.py": {
+    "mtime": 1796036446.0709987,
+    "seen": 1796628842.2900782,
+    "ast_hash": "6a74ac2a5507addcfcaac4056e40494a",
+    "semantic_hash": ""
+  },
+  "Tools/BedCaustics.py": {
+    "mtime": 1796291818.2332158,
+    "seen": 1796628842.2900782,
+    "ast_hash": "003447594a8bb94c28d40a842addf042",
+    "semantic_hash": ""
+  },
+  "Tools/CreateCampfireMaterial.py": {
+    "mtime": 1796486220.440558,
+    "seen": 1796628842.2900782,
+    "ast_hash": "3ba09ee54768ed196223330e19621efd",
+    "semantic_hash": ""
+  },
+  "Tools/CreateLakeWindSettings.py": {
+    "mtime": 1796044978.4087248,
+    "seen": 1796628842.2900782,
+    "ast_hash": "85bba0901546f28d611204514b1cd2c7",
+    "semantic_hash": ""
+  },
+  "Tools/ExportWindTrees.py": {
+    "mtime": 1796045467.4647431,
+    "seen": 1796628842.2900782,
+    "ast_hash": "5861b410e233b17e0530d981cf4cfbe1",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-11-29-lake-bottom.md": {
+    "mtime": 1795967964.4718125,
+    "seen": 1796628842.2900782,
+    "ast_hash": "f043ff0fb1e3a16dcca43d66d2b53e80",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-01-village-house-scale.md": {
+    "mtime": 1796221488.9349773,
+    "seen": 1796628842.2900782,
+    "ast_hash": "cd1fe419dcc2b127f0992f8b302c58bd",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-11-29-lake-bottom-design.md": {
+    "mtime": 1795967843.4883935,
+    "seen": 1796628842.2900782,
+    "ast_hash": "10b9185a7464ffb2fb30ac10c2986c60",
     "semantic_hash": ""
   }
 }

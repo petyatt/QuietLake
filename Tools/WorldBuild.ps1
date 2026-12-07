@@ -249,6 +249,12 @@ try {
         }
         if (-not $NoBiomes) {
             Invoke-Step 'биомы и растительность' { Invoke-BiomesStep }
+            Invoke-Step 'деревья во дворах и за оградами' {
+                $log = Join-Path $logRoot 'village_trees.log'
+                Invoke-EditorScript -ScriptName 'BuildVillageTrees.py' -LogFile $log -TimeoutMinutes 10 | Out-Null
+                Assert-Markers -LogFile $log -Required @('VILLAGE_TREES saved') -Forbidden @('VILLAGE_TREES failed')
+                return $log
+            }
         }
     }
 
