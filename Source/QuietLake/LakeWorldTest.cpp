@@ -423,11 +423,11 @@ bool FLakeRipplesTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeWaterTest, "QuietLake.Fishing.Water", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLakeWaterTest::RunTest(const FString& Parameters)
 {
-    // The deepest water and dense lilies.
-    FVector2D Deep = FVector2D::ZeroVector, Lily = FVector2D::ZeroVector;
+    // The deepest water, dense lilies, and the shallowest open water (for the sun-warmed shallows).
+    FVector2D Deep = FVector2D::ZeroVector, Lily = FVector2D::ZeroVector, Shallow = FVector2D::ZeroVector;
     {
         const FBox2D B = LakeMap::LakeBounds();
-        float Most = 0, MostWeed = 0;
+        float Most = 0, MostWeed = 0, Least = 1e9f;
         for (float Y = B.Min.Y; Y < B.Max.Y; Y += 500)
             for (float X = B.Min.X; X < B.Max.X; X += 500)
             {
@@ -435,6 +435,7 @@ bool FLakeWaterTest::RunTest(const FString& Parameters)
                 const float D = LakeMap::Depth(X, Y), W = LakeWater::WeedAt(X, Y);
                 if (D > Most) { Most = D; Deep = FVector2D(X, Y); }
                 if (W > MostWeed && D > 70) { MostWeed = W; Lily = FVector2D(X, Y); }
+                if (D > 60 && D < Least) { Least = D; Shallow = FVector2D(X, Y); }
             }
     }
     const float DeepM = LakeMap::Depth(Deep.X, Deep.Y) / 100, LilyM = LakeMap::Depth(Lily.X, Lily.Y) / 100;
@@ -452,7 +453,17 @@ bool FLakeWaterTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Steady calm heat layers the water: cold, stale water under a thermocline at 2-3 m"), LakeWater::Stratification(Hot) > 0.7f && Thermo > 2 && Thermo < 3
         && LakeWater::TempC(Hot, 1) - LakeWater::TempC(Hot, DeepM - 0.2f) > 4 && LakeWater::OxygenMgL(Hot, Deep.X, Deep.Y, DeepM - 0.2f) < 3 && LakeWater::OxygenMgL(Hot, Deep.X, Deep.Y, 1) > 7);
     TestTrue(TEXT("Wind mixes it"), LakeWater::Stratification(Windy) < 0.2f && LakeWater::OxygenMgL(Windy, Deep.X, Deep.Y, DeepM - 0.2f) > 6);
-    // 2. Weed.
+    // 2. The shallows take the sun: a shallow bay is a few degrees warmer than the open lake in the
+    // afternoon, and colder than it before dawn, which is what draws fish into the shallows to feed.
+    const float ShallowM = LakeMap::Depth(Shallow.X, Shallow.Y) / 100;
+    const float ShallowDay = LakeWater::TempAt(Hot, Shallow.X, Shallow.Y, FMath::Max(0.2f, ShallowM - 0.2f));
+    const float OpenDay = LakeWater::TempC(Hot, FMath::Max(0.2f, ShallowM - 0.2f));
+    const float ShallowDawn = LakeWater::TempAt(Dawn, Shallow.X, Shallow.Y, FMath::Max(0.2f, ShallowM - 0.2f));
+    const float OpenDawn = LakeWater::TempC(Dawn, FMath::Max(0.2f, ShallowM - 0.2f));
+    AddInfo(FString::Printf(TEXT("Shallows (%.1f m deep): %.1f C against open water %.1f C in the afternoon, %.1f against %.1f C before dawn"),
+        ShallowM, ShallowDay, OpenDay, ShallowDawn, OpenDawn));
+    TestTrue(TEXT("A shallow bay takes the sun by afternoon and gives it back before dawn"), ShallowDay > OpenDay + 0.6f && ShallowDawn < OpenDawn - 0.3f);
+    // 3. Weed.
     const float LilyDawn = LakeWater::OxygenMgL(Dawn, Lily.X, Lily.Y, LilyM - 0.1f), LilyDay = LakeWater::OxygenMgL(Hot, Lily.X, Lily.Y, LilyM - 0.1f), LilyWind = LakeWater::OxygenMgL(WindyDawn, Lily.X, Lily.Y, LilyM - 0.1f);
     AddInfo(FString::Printf(TEXT("Lilies (%.1f m deep, weed %.2f) near the bottom: %.1f mg/l at a calm dawn, %.1f in the afternoon, %.1f at a windy dawn"), LilyM, LakeWater::WeedAt(Lily.X, Lily.Y), LilyDawn, LilyDay, LilyWind));
     TestTrue(TEXT("Dense weed is short of oxygen at dawn after a warm calm night, rich in it in the afternoon"), LilyDawn < 3 && LilyDay > 9 && LilyWind > LilyDawn + 2);
@@ -460,11 +471,11 @@ bool FLakeWaterTest::RunTest(const FString& Parameters)
     const float BottomZ = ALakeFish::BottomZ(Deep.X, Deep.Y) + 10;
     const float RoachZ = LakeWater::ToLivable(EFishSpecies::Roach, Hot, Deep.X, Deep.Y, BottomZ);
     const float RoachLily = LakeWater::Livable(EFishSpecies::Roach, Dawn, Lily.X, Lily.Y), CrucianLily = LakeWater::Livable(EFishSpecies::Crucian, Dawn, Lily.X, Lily.Y);
-    AddInfo(FString::Printf(TEXT("Roach sent to the bottom of the deep water on a calm hot day keeps at %.1f m; at a calm dawn the lilies suit a roach %.2f, a crucian %.2f; gasping there: perch %d, crucian %d"),
-        (LakeFish::SurfaceZ - RoachZ) / 100, RoachLily, CrucianLily, LakeWater::IsGasping(EFishSpecies::Perch, LilyDawn), LakeWater::IsGasping(EFishSpecies::Crucian, LilyDawn)));
+    AddInfo(FString::Printf(TEXT("Roach sent to the bottom of the deep water on a calm hot day keeps at %.1f m; at a calm dawn the lilies suit a roach %.2f, a crucian %.2f; gasping there: bleak %d, crucian %d"),
+        (LakeFish::SurfaceZ - RoachZ) / 100, RoachLily, CrucianLily, LakeWater::IsGasping(EFishSpecies::Bleak, LilyDawn), LakeWater::IsGasping(EFishSpecies::Crucian, LilyDawn)));
     TestTrue(TEXT("A roach keeps above the stale bottom layer"), (LakeFish::SurfaceZ - RoachZ) / 100 < Thermo + 0.8f);
     TestTrue(TEXT("At such a dawn a roach leaves the lilies, a crucian stays"), RoachLily < 0.5f && CrucianLily > 0.8f);
-    TestTrue(TEXT("A perch there gulps air, a crucian does not"), LakeWater::IsGasping(EFishSpecies::Perch, LilyDawn) && !LakeWater::IsGasping(EFishSpecies::Crucian, LilyDawn));
+    TestTrue(TEXT("A bleak there gulps air, a crucian does not"), LakeWater::IsGasping(EFishSpecies::Bleak, LilyDawn) && !LakeWater::IsGasping(EFishSpecies::Crucian, LilyDawn));
     return true;
 }
 
@@ -607,6 +618,28 @@ bool FLakeBottomBedsTest::RunTest(const FString& Parameters)
         }
     }
     TestTrue(TEXT("The beds are deterministic"), bSame && AgainTotal == Total);
+    return true;
+}
+
+// A low pass of the birds puts the fish down: the clients draw the flocks from a schedule that needs
+// only the world time (LakeBirds::Swoop), while the server frightens the fish with ALakeLife::Disturb.
+// Here the fright itself is checked: a fish nearby bolts, one out of reach stays calm.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeFrightSourcesTest, "QuietLake.World.FrightSources",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeFrightSourcesTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ALakeLife* Life = World->SpawnActor<ALakeLife>();
+    FRandomStream Random(11);
+    const FVector Spot = LakeFish::PickSpot(EFishSpecies::Roach, Random, LakeMap::Centre, 0, nullptr, EFishGoal::Feed);
+    ALakeFish* Near = SpawnFish(World, EFishSpecies::Roach, 0.15f, Spot, -1);
+    ALakeFish* Far = SpawnFish(World, EFishSpecies::Roach, 0.15f, Spot + FVector(900, 0, 0), -1);
+    Life->Step(0.05f);   // the fish grid is built in the step
+    TestTrue(TEXT("Both fish start free"), Near && Far && Near->IsFree() && Far->IsFree());
+    Life->Disturb(Spot + FVector(100, 0, 0), 480, 0.9f);
+    TestTrue(TEXT("A fright nearby sends a fish bolting"), Near->TestState() == ALakeFish::EState::Flee);
+    TestTrue(TEXT("A fish out of reach is not disturbed"), Far->TestState() == ALakeFish::EState::Roam);
+    World->DestroyWorld(false);
     return true;
 }
 

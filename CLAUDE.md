@@ -8,7 +8,7 @@
 
 - [README.md](README.md) — короткое руководство: запуск, управление, сборка, последние проверки.
 - [WORLD.md](WORLD.md) — мир и механики, единственный источник истины.
-- [docs/CHECKS.md](docs/CHECKS.md) — журнал проверок (138 записей); новые проверки — туда, в README только последние.
+- [docs/CHECKS.md](docs/CHECKS.md) — журнал проверок (140 записей); новые проверки — туда, в README только последние.
 - [CLAUDE.md](CLAUDE.md) — операции для агента (этот файл).
 
 ## Правила работы
@@ -65,7 +65,7 @@
   Это заменяет `-run=pythonscript` для разовых проверок (скрипты, вызывающие `quit_editor()`, так не
   запускать).
 - Тесты: `AutomationTestToolset.AutomationTestToolset.DiscoverTests()` один раз за сессию,
-  `ListTests(nameFilter: "QuietLake")` → все 39, `RunTestsByFilter(filterExpression: "QuietLake.Prototype.Swimmer")`
+  `ListTests(nameFilter: "QuietLake")` → все 41, `RunTestsByFilter(filterExpression: "QuietLake.Prototype.Swimmer")`
   → 2 успешно за 0,38 с. Полный набор — `RunTestsByFilter("QuietLake.")`. В редакторе RHI настоящий,
   не `-NullRHI`: для итоговой проверки перед коммитом по-прежнему командлет.
 - Производительность: `PerfToolset.StatsToolset.GetFrameTimings()` (frame/game/render/RHI/GPU, мс),
@@ -100,8 +100,8 @@ powershell -ExecutionPolicy Bypass -File Tools/WorldBuild.ps1 -SkipBuild -NoBiom
 
 После правки рельефа, воды или биомов запускать именно его: он сам проверит `QUIET_LAKE_LEVEL`, `QUIET_LAKE_BIOMES`, воду и выравнивание (`QUIET_LAKE_ALIGN`, порог среднего 10 см).
 
-Автотесты — 39 в шести файлах.
-`LakeFishingTest.cpp` (13), `LakeFishTest.cpp` (12), `LakeWorldTest.cpp` (7), `LakeSwimmerTest.cpp` (2), `LakeHeavyLandingTest.cpp` (2), `LakeFishLandingTest.cpp` (3).
+Автотесты — 41 в шести файлах.
+`LakeFishingTest.cpp` (13), `LakeFishTest.cpp` (12), `LakeWorldTest.cpp` (9: добавлены проверки тёплого мелководья и испуга от птиц, `QuietLake.World.FrightSources`), `LakeSwimmerTest.cpp` (2), `LakeHeavyLandingTest.cpp` (2), `LakeFishLandingTest.cpp` (3).
 Общие фикстуры и детерминированный `SpawnFish` — `Source/QuietLake/LakeTestCommon.h`: seed считается из вида, веса, места и школы, а не из `GetUniqueID`, поэтому результат не зависит от порядка тестов.
 результат — строки `Test Completed` в `Saved/Logs/QuietLake.log`. Запускать дважды: часть тестов случайна.
 
@@ -176,14 +176,15 @@ MSYS_NO_PATHCONV=1 "/c/Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe" C:/F
   (`FRodInput`), по сети не передаётся. В первый момент взятия (`Bite`) крючок опускается на 12 см и возвращается за 0,35 с (`BiteDipStart`) — кивок, чтобы поклёвка читалась на дистанции.
 - `LakeFishTools.h/.cpp` — инструмент редактора `ULakeFishTools::MarkFishFins`: находит плавники модели и пишет их в цвет вершин (`Tools/MarkFishFins.py` для всех `SM_Fish_Meshy_*`; после переимпорта модели запускать снова, затем `Tools/AddFishSpine.py`).
 - `LakeSwimmer.h/.cpp` — физическое тело рыбы (`FLakeSwimmer`: шесть свободных точек, мышцы в суставах, вода держит бок рыбы, вес, поверхность, леска за рот, `SteerTo` — куда гнуться); это рыба на крючке (`FLakeFishFight::MoveHooked`, `HangOnLine`), модель гнётся по нему материалом (Custom Primitive Data 5..12, `Tools/AddFishSpine.py` для `M_Meshy_<Вид>`); `-SwimDebug` — строки `SWIM` в логе. Стенд — `LakeSwimLab.h/.cpp` (`SwimLab.cmd`, автопрогон `-SwimLabAuto`), тест — `LakeSwimmerTest.cpp` (`QuietLake.Prototype.Swimmer`). Описание — WORLD.md, «Опытный стенд физического плавания».
-- `LakeFish.h/.cpp` — рыба: паспорта видов (`FFishSpeciesInfo`, читаются из `Content/LiveFish/Species/*.json`, описание полей — README.md там же; новый вид — новый файл, код видов по именам не различает), походка (`FFishGait`), наживки, поклёвки (`NextBiteStep`: рыба решает каждый шаг, возвращается после промаха), плавание (`Move`: повороты дугой, сглаженное желание), стая, распорядок, сглаживание на клиентах (`FFishNetSmoothing`); состояние поклёвки — `FFishAtBait` (`AtBait`). Наживку рыба замечает в радиусе до 3,5 м (`ALakeFish::NoticeBait`: меньше ночью, в траве, позади и выше/ниже 1,5 м) и подходит, если та в её слое; тест `QuietLake.Fishing.BaitFound`. Тесты обращаются к закрытому состоянию рыбы только через публичные `Test…()` (при `WITH_DEV_AUTOMATION_TESTS`), без `friend`.
+- `LakeFish.h/.cpp` — рыба: паспорта видов (`FFishSpeciesInfo`, читаются из `Content/LiveFish/Species/*.json`, описание полей — README.md там же; новый вид — новый файл, код видов по именам не различает), походка (`FFishGait`), наживки, поклёвки (`NextBiteStep`: рыба решает каждый шаг, возвращается после промаха), плавание (`Move`: повороты дугой, сглаженное желание), стая, распорядок, сглаживание на клиентах (`FFishNetSmoothing`); состояние поклёвки — `FFishAtBait` (`AtBait`). Наживку рыба замечает зрением до 3,5 м (`ALakeFish::NoticeBait`: меньше ночью, в траве, позади и выше/ниже 1,5 м) и запахом до `scentRadius` (1,5–4,2 м; работает и в темноте, и в траве, но только в своём слое), берёт большее из двух; тест `QuietLake.Fishing.BaitFound`. Добычу хищник выбирает с поправкой на усталость, а шанс поимки выше у утомлённой рыбы (`ScoreHabitat`, `LookForPrey`, `UpdateStrike`). Тесты обращаются к закрытому состоянию рыбы только через публичные `Test…()` (при `WITH_DEV_AUTOMATION_TESTS`), без `friend`.
 - `LakeFishFight.h/.cpp` — рыба на леске, часть рыбы (`ALakeFish::Fight`, `GetFight()`): бой (`UpdateFightMotion`, `ChooseFightTarget`, рывки, прыжок, последний рывок у берега, `ReadyToLand`, крючок `HookGrip`) и тело на крючке (`MoveHooked`, `HangOnLine`, `ImmersionAt`, `FLakeSwimmer` в поле `Swim`).
   Здесь же общие перечисления, включая `EFishingState`.
-- `LakeFood.h/.cpp` — естественный корм пруда: планктон, насекомые, мотыль, растения (`FLakeFoodField`: что где есть, выедание и отрастание; глубина планктона по времени суток); рыба выбирает корм по рациону паспорта (`diet`).
-- `LakeWater.h/.cpp` — вода по глубине: расслоение и скачок температуры, кислород (застойное дно, трава ночью), где рыба может жить (`oxygenMin` в паспорте).
+- `LakeFood.h/.cpp` — естественный корм пруда: планктон, насекомые, мотыль, растения (`FLakeFoodField`: что где есть, выедание и отрастание; глубина планктона по времени суток; водоросли на светлых мелководьях до 1,5 м); рыба выбирает корм по рациону паспорта (`diet`).
+- `LakeWater.h/.cpp` — вода по глубине: расслоение и скачок температуры, кислород (застойное дно, трава ночью), где рыба может жить (`oxygenMin` в паспорте); `TempAt` — температура с прогревом мелководья, `TempComfort` — насколько вода нравится виду (используется при выборе места).
 - `LakeWaves.h/.cpp` — волны от ветра на озере Water: `ULakeWaveGenerator` (постоянный набор волн Гёрстнера, от ветра меняются только высоты) и `ULakeWaves` (подсистема мира: волны в такт погоде на сервере и клиентах, серверное время волн; `SurfaceAt` — высота воды в точке для поплавка, лески и рыбы на крючке).
 - `LakeRipples.h/.cpp` — живые волны у игрока: волновое уравнение на сетке вокруг камеры (`FLakeRippleSim`), источники — рыба у поверхности, поплавок, дождь (`ALakeRipples`), высоты уходят в материал воды текстурой.
-- `LakeLife.h/.cpp` — «Live Fish»: стаи, малёк, хищники, знаки на воде, испуг от заброса и шагов (`Disturb`), замеры плавания, панель F3.
+- `LakeLife.h/.cpp` — «Live Fish»: стаи, малёк, хищники, знаки на воде, испуг от заброса и шагов и птиц (`Disturb`, `UpdateWaterFright`), замеры плавания, панель F3; в `QUIET_LAKE_LIFE` — средние голод и силы по видам и сколько рыб на кормовом месте.
+- `LakeBirds.h/.cpp` — три стаи птиц-силуэтов над озером: круги и низкие проходы над водой по общему для сервера и клиентов расписанию (`LakeBirds::Swoop`, лог `QUIET_LAKE_BIRDS`).
 - `LakeMap.h/.cpp` — форма озера (SDF), глубины, рельеф дна (ямы, широкие поднятия и впадины, мягкий шум — без ступенек), места рыбалки, зоны; разметка деревни `Village()` и её мостовых `VillagePaved()`.
 - `LakeVillage.h/.cpp` — `ALakeVillage`: деревня у озера по разметке `LakeMap::Village()` из готовых моделей `Content/Village/Lakeside` (дома `SM_House01…08`, магазин `SM_Shop`, избушка, сараи и навесы, заборы с воротами, причал, огороды, дрова, бельё, цветы, камни, тростник; подготовка — `Tools/PrepareVillageAssets.py`/`RebakeVillageAssets.py` в Blender, импорт — `Tools/ImportVillageAssets.py` в полном редакторе через `-ExecutePythonScript=`); дома на каменных подушках, улицы и тропинки. Нарисованных вывесок с 10.11 нет (`M_SignText` и `T_Sign_*` в `Content/Village` остались без применения). Превью `-VillagePreview`.
 - Подводные травы дна — `Tools/GenerateLakeWeeds.py` (Blender) и `Tools/ImportLakeWeeds.py` (материал `M_WeedBlades` в `/Game/Plants/Weeds`); расставляет их `ALakeEnvironment` по глубине и `LakeMap::WeedAmount` (лог `QUIET_LAKE_WEEDS`), там же старые деревья, кучи брёвен и камни на дне.

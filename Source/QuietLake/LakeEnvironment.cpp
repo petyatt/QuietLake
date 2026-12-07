@@ -1296,7 +1296,10 @@ void ALakeEnvironment::BeginPlay()
         GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, FishShotAt + 32, false);
     }
 #endif
-    if (GetNetMode() != NM_DedicatedServer) GetWorld()->SpawnActor<ALakeBirds>();
+    if (GetNetMode() != NM_DedicatedServer)
+    {
+        GetWorld()->SpawnActor<ALakeBirds>();
+    }
     // The fish are stocked by Live Fish (ALakeLife::StockPond).
     // Diagnostic for the network test: how many fish this machine sees after replication settles.
     FTimerHandle FishCountTimer;

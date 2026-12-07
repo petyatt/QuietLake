@@ -14,7 +14,7 @@ struct FGroundbaitSpot;
  * its file alone (LakeFish::NumSpecies). The hidden top value makes the network carry 6 bits.
  */
 UENUM()
-enum class EFishSpecies : uint8 { Perch, Roach, Crucian, Pike, MaxSpecies = 63 UMETA(Hidden) };
+enum class EFishSpecies : uint8 { Perch, Roach, Crucian, Pike, Bream, Rudd, Bleak, MaxSpecies = 63 UMETA(Hidden) };
 
 UENUM()
 enum class EBait : uint8 { Worm, Maggot, Bread, Count UMETA(Hidden) };
@@ -471,7 +471,8 @@ struct FFishSpeciesInfo
     UPROPERTY() float Acceleration = 300; // cm/s^2
     UPROPERTY() float TailBeat = 9;       // base tail beat rate (rad/s)
     UPROPERTY() FFishGait Gait;
-    UPROPERTY() float SenseRadius = 500;  // how far it notices bait
+    UPROPERTY() float SenseRadius = 500;  // how far it notices bait by sight (light and weed limit it)
+    UPROPERTY() float ScentRadius = 900;  // how far it smells bait: the same in the dark and in thick weed
     UPROPERTY() TMap<FString, float> Baits;  // worm, maggot, bread: 0..1 how it likes each
     UPROPERTY() FFishBiteStyle Bite;
     UPROPERTY() FFishFeeding Feeding;
@@ -724,6 +725,8 @@ public:
     void SetHomeDrift(float Drift) { HomeDrift = Drift; }
     float GetHunger() const { return Hunger; }
     float GetEnergy() const { return Energy; }
+    /** It has reached the spot it was swimming to (feeding or resting there). */
+    bool IsAtSpot() const { return bAtSpot; }
     /** Free to live its life: not testing, holding or hooked on anyone's bait, not fleeing. */
     bool IsFree() const { return State == EState::Roam; }
     /** On someone's bait or line. */
@@ -797,7 +800,8 @@ public:
 #endif
 
 private:
-    float NoticeBait(const FVector& Bait) const;
+    /** How strongly it notices a bait at this spot: smell at a distance, and sight when the light lets it. */
+    float NoticeBait(const FVector& Bait, EBait Kind) const;
     bool TakeApproach(ALakeCharacter* Angler, int32 Rig);
     FVector FeedingDestination(const FGroundbaitSpot& Ground, const FLakeFoodField& Field);
     FVector AvoidNeighbours() const;

@@ -25,6 +25,7 @@
   "gait": { "hoverTurn": 70, "turnRadius": 0.45, "turnAccel": 600, "response": 0.2, "wanderDeg": 24, "wanderHz": 0.14, "kick": 1.0, "kickPeriod": 1.0, "spacing": 1.3 },
 
   "senseRadius": 350,
+  "scentRadius": 220,
   "baits": { "worm": 0.2, "maggot": 1.0, "bread": 0.7 },
   "bite": {
     "minTries": 0, "maxTries": 3, "takeChance": 0.6,
@@ -45,7 +46,7 @@
     "lightShy": 0.2,
     "wariness": 1.0, "dominance": 0.4,
     "sipAtDusk": 0.8, "restColumn": 0.2, "feedColumnMin": 0.0, "feedColumnMax": 0.25,
-    "browseStep": 600, "browseSpeed": 0.7, "fillRate": 0.008, "hungerRate": 2.5,
+    "browseStep": 600, "browseSpeed": 0.7, "fillRate": 0.012, "hungerRate": 1.4,
     "bask": 0.3, "bJumps": true
   },
   "diet":    { "plankton": 0.9, "insects": 1.0, "benthos": 0.1, "plants": 0.1, "groundbait": 0.6 },

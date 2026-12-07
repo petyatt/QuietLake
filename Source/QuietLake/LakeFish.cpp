@@ -569,6 +569,11 @@ float ScoreHabitat(const FFishHabitat& H, EFishSpecies Species, float X, float Y
     }
     // Water it can live in: enough oxygen, not too hot, somewhere in the column (see LakeWater).
     const float Livable = Conditions ? 0.05f + 0.95f * LakeWater::Livable(Species, *Conditions, X, Y) : 1.0f;
+    // A warm shallow bay draws fish to feed in it (and a night-chilled one holds no comfort): a mild
+    // pull towards the water the species likes best, judged half-way down the column.
+    float Temp = 1;
+    if (Conditions)
+        Temp = 0.92f + 0.16f * LakeWater::TempComfort(Species, *Conditions, X, Y, FMath::Max(0.25f, 0.5f * D));
     // Mature size groups prefer deeper water and more distance from the bank, rather than
     // merely being allowed into deeper water. Keep a non-zero chance for shallow feeding.
     float Mature = 1;
@@ -579,7 +584,7 @@ float ScoreHabitat(const FFishHabitat& H, EFishSpecies Species, float X, float Y
         const float Shelter = H.bAmbush ? 0.5f * Z.Cover : 0;
         Mature = FMath::Lerp((0.2f + 0.8f * DepthComfort) * (0.25f + 0.75f * BankComfort), 1.0f, Shelter);
     }
-    return (0.03f + Like) * DepthFit * Downwind * (1 - Exposed) * Livable * Mature;
+    return (0.03f + Like) * DepthFit * Downwind * (1 - Exposed) * Livable * Temp * Mature;
 }
 }
 FVector LakeFish::PickSpot(EFishSpecies Species, FRandomStream& Random, FVector2D Near, float Range, const FFishConditions* Conditions, EFishGoal Goal,
@@ -1670,8 +1675,10 @@ void ALakeFish::UpdateStrike(FVector& Desired, float& MaxSpeed)
     if (Depth < 200) Life->EmitSign(Depth < 90 ? ELakeSign::Splash : ELakeSign::Swirl, Surface, Size, Species, WeightKg);
     if (Target)
     {
-        // A hungry predator strikes harder; prey on the alert more often slips away.
-        const bool bCaught = To.Size() < 60 && Target->IsFree() && Random.FRand() < S.Feeding.StrikeChance * (1 + Hunger) * (1 - 0.5f * Target->Fear);
+        // A hungry predator strikes harder, prey on the alert more often slips away, and a fish that
+        // has worn itself out in a hurry away is the easier to take.
+        const float Tired = 1 + 0.8f * (1 - FMath::Clamp(Target->Energy, 0.0f, 1.0f));
+        const bool bCaught = To.Size() < 60 && Target->IsFree() && Random.FRand() < S.Feeding.StrikeChance * (1 + Hunger) * (1 - 0.5f * Target->Fear) * Tired;
         if (bCaught)
         {
             Eat(FMath::Clamp(Target->WeightKg / FMath::Max(0.01f, WeightKg * S.Feeding.PreyMaxWeight), 0.3f, 0.9f));
@@ -1709,13 +1716,16 @@ void ALakeFish::LookForPrey()
     NextLook = SimTime + Random.FRandRange(0.5f, 0.9f);
     const FVector Mouth = MouthLocation(), Forward = GetActorForwardVector();
     ALakeFish* Best = nullptr;
-    float BestDist = 150;
+    // The prey it goes for is the one that is closest and the least able to get away: a tired fish,
+    // spent by a dash or a fright, is worth turning to even across the near water.
+    float BestScore = 150 + 120;
     Life->ForEachFishNear(Mouth, 150, [&](ALakeFish* Other)
     {
         if (Other == this || (School >= 0 && Other->School == School) || !Other->IsFree() || Other->WeightKg > WeightKg * S.Feeding.PreyMaxWeight) return;
         const FVector To = Other->GetActorLocation() - Mouth;
         const float Dist = To.Size();
-        if (Dist < BestDist && FVector::DotProduct(Forward, To / FMath::Max(1.0f, Dist)) > 0.6f) { Best = Other; BestDist = Dist; }
+        const float Score = Dist - 120.0f * FMath::Clamp(Other->Energy, 0.0f, 1.0f);
+        if (Score < BestScore && FVector::DotProduct(Forward, To / FMath::Max(1.0f, Dist)) > 0.6f) { Best = Other; BestScore = Score; }
     });
     if (!Best || Random.FRand() > 0.3f * Hunger * FMath::Clamp(Activity, 0.0f, 1.3f)) return;
     Prey = Best;
@@ -1821,13 +1831,14 @@ void ALakeFish::UpdatePikeAmbush(float DeltaSeconds, FVector& Desired, float& Ma
     const FVector Mouth = MouthLocation(), Forward = GetActorForwardVector();
     ALakeFish* Best = nullptr;
     ALakeFish* Near = nullptr;
-    float BestDist = 260, NearDist = 450;
+    float BestScore = 260 + 120, NearDist = 450;
     Life->ForEachFishNear(Mouth, 450, [&](ALakeFish* Other)
     {
         if (Other == this || !Other->IsFree() || Other->WeightKg > WeightKg * S.Feeding.PreyMaxWeight) return;
         const FVector To = Other->GetActorLocation() - Mouth;
         const float Dist = To.Size();
-        if (Dist < BestDist && FVector::DotProduct(Forward, To / FMath::Max(1.0f, Dist)) > 0.5f) { Best = Other; BestDist = Dist; }
+        const float Score = Dist - 120.0f * FMath::Clamp(Other->Energy, 0.0f, 1.0f);
+        if (Score < BestScore && FVector::DotProduct(Forward, To / FMath::Max(1.0f, Dist)) > 0.5f) { Best = Other; BestScore = Score; }
         if (Dist < NearDist) { Near = Other; NearDist = Dist; }
     });
     Prey = Best ? nullptr : Near;
@@ -1843,30 +1854,44 @@ void ALakeFish::UpdatePikeAmbush(float DeltaSeconds, FVector& Desired, float& Ma
 
 // --- reaction to bait ----------------------------------------------------------------------
 
-float ALakeFish::NoticeBait(const FVector& Bait) const
+float ALakeFish::NoticeBait(const FVector& Bait, EBait Kind) const
 {
     const FVector P = MouthLocation(), To = Bait - P;
     const float Dist = To.Size();
-    // A single morsel is seen a few metres off, dimmer at night and in thick weeds: the radius is
+    if (Dist > 1600) return 0;
+    const float FacingDot = Dist > 1 ? FVector::DotProduct(GetActorForwardVector(), To / Dist) : 1;
+    // Smell first: a bait leaks its scent into the water, and a fish follows the current it faces
+    // further off than it can see — in the dark and among thick weed just as well as in the open.
+    // A worm smells the most. Like sight it has to be in the water the fish faces, not up in another
+    // layer: a bait leaks scent locally, the river does the rest of the spreading for it.
+    const float Scent = FMath::Min(1600.0f, LakeFish::Info(Species).ScentRadius);
+    float Notice = 0;
+    if (Scent > 0 && Dist < Scent && FMath::Abs(To.Z) <= 150 && (Dist <= 30 || FacingDot >= -0.2f))
+    {
+        const float Aroma = Kind == EBait::Worm ? 1.0f : Kind == EBait::Maggot ? 0.9f : 0.85f;
+        Notice = 0.85f * Aroma * FMath::Sqrt(FMath::Clamp(1 - Dist / Scent, 0.0f, 1.0f));
+    }
+    // Sight: a single morsel is seen a few metres off, dimmer at night and in thick weeds: the radius is
     // the fish's habitat survey, capped so that a hook bait never summons fish from across the lake.
     // (While the ecosystem prototype ran, the bait was noticed only a nose away - 70-160 cm - and a
     // learned policy did the looking; with the prototype gone, the angler's float a few metres off
     // was never found and the pond gave no bites for minutes.)
-    const float Light = bSeen ? FMath::Lerp(0.55f, 1.0f, FMath::Clamp((Seen.SunElevation + 6) / 25, 0.0f, 1.0f)) : 1.0f;
+    bool bClear = true;
     float Weed = 0;
-    for (int32 I = 1; I <= 3; ++I)
+    for (int32 I = 1; I <= 3 && bClear; ++I)
     {
         const FVector Q = FMath::Lerp(P, Bait, I / 4.0f);
-        if (!LakeMap::IsWater(Q.X, Q.Y) || Q.Z < BottomZ(Q.X, Q.Y) || Q.Z > LakeFish::SurfaceZ) return 0;
-        Weed = FMath::Max(Weed, LakeWater::WeedAt(Q.X, Q.Y));
+        if (!LakeMap::IsWater(Q.X, Q.Y) || Q.Z < BottomZ(Q.X, Q.Y) || Q.Z > LakeFish::SurfaceZ) bClear = false;
+        else Weed = FMath::Max(Weed, LakeWater::WeedAt(Q.X, Q.Y));
     }
-    const float Radius = FMath::Clamp(LakeFish::Info(Species).SenseRadius * Light * (1 - 0.45f * Weed), 150.0f, 350.0f);
-    if (Dist >= Radius || FMath::Abs(To.Z) > 150) return 0;
-    const float Facing = Dist > 1 ? FVector::DotProduct(GetActorForwardVector(), To / Dist) : 1;
-    if (Dist > 25 && Facing < -0.2f) return 0;
-    // The interest falls off with distance the way it did before the local bait search: a bait a
-    // couple of metres away still draws a feeding fish, one at the edge of the survey rarely.
-    return FMath::Sqrt(FMath::Clamp(1 - Dist / Radius, 0.0f, 1.0f));
+    if (bClear)
+    {
+        const float Light = bSeen ? FMath::Lerp(0.55f, 1.0f, FMath::Clamp((Seen.SunElevation + 6) / 25, 0.0f, 1.0f)) : 1.0f;
+        const float Radius = FMath::Clamp(LakeFish::Info(Species).SenseRadius * Light * (1 - 0.45f * Weed), 150.0f, 350.0f);
+        if (Dist < Radius && FMath::Abs(To.Z) <= 150 && (Dist <= 25 || FacingDot >= -0.2f))
+            Notice = FMath::Max(Notice, FMath::Sqrt(FMath::Clamp(1 - Dist / Radius, 0.0f, 1.0f)));
+    }
+    return Notice;
 }
 
 bool ALakeFish::TakeApproach(ALakeCharacter* Angler, int32 Rig)
@@ -1928,7 +1953,7 @@ void ALakeFish::UpdateBait(float DeltaSeconds)
             const int32 ReturnRig = AtBait.ReturnRig >= 0 ? AtBait.ReturnRig : (int32)Candidate->RodKind;
             const bool bBack = AtBait.ReturnTo.Get() == Candidate && ReturnRig == Rig && Until && SimTime < *Until + 30
                 && FVector::Dist(GetActorLocation(), Bait) < 250;
-            const float Notice = NoticeBait(Bait);
+            const float Notice = NoticeBait(Bait, Candidate->BaitOf(Rig));
             if ((Notice <= 0 && !bBack) || SimTime < AvoidUntil) continue;
             // Feeding, it finds a bait in the layer it feeds in, likes one that goes with its food and
             // is choosy amid plenty (a big hatch).
@@ -1973,8 +1998,9 @@ void ALakeFish::UpdateBait(float DeltaSeconds)
     }
     if (State == EState::Investigate)
     {
-        // Lose interest if it takes too long to get there.
-        if (StateTime > 25 || FVector::Dist(GetActorLocation(), Angler->BaitLocation(TargetRig)) > 250)
+        // Lose interest if it takes too long to get there, or it has drifted out of the range it could
+        // have noticed the bait in: a fish that loses the trail stops coming.
+        if (StateTime > 25 || FVector::Dist(GetActorLocation(), Angler->BaitLocation(TargetRig)) > 480)
         {
             IgnoreBaitUntil.FindOrAdd(Angler).Add(TargetRig >= 0 ? TargetRig : (int32)Angler->RodKind, SimTime + 20);
             State = EState::Roam;
@@ -2046,7 +2072,10 @@ void ALakeFish::NextBiteStep(ALakeCharacter* Angler)
         const float Soft = Angler->BaitOf(TargetRig) == EBait::Worm ? 0.35f : 1.0f;
         if (Random.FRand() < 0.08f * (1 - Size01) * Soft)
         {
+            // It picked a piece off the hook and ate it: a small fish gets a little of its dinner
+            // without ever being caught, a big bait only loses a bit.
             Angler->OnBaitStolen(this);
+            Eat(0.06f);
             return;
         }
     }

@@ -28,6 +28,8 @@ namespace
         // Soft weed: the lily beds, the reed edge, the weedy backwater.
         Out[2] = FMath::Max(Out[2], .9f * LakeMap::SiltShelfAmount(FVector2D(X,Y)));
         Out[3] = FMath::Clamp(FMath::Max3(Lily, 0.7f * Z.ReedEdge, 0.5f * Backwater * (1 - S(1.5f, 2.5f, D))), 0.03f, 1.0f);
+        // Algae on any sunlit shallow: rudd and crucian graze the stems, stones and silt there, not only in the weed.
+        Out[3] = FMath::Max(Out[3], 0.25f * (1 - S(0.7f, 1.5f, D)) * (1 - 0.6f * Z.DropOff));
     }
 }
 

@@ -10,6 +10,8 @@
  *    2-3 m (the thermocline); under it the water is colder and runs short of oxygen. Wind mixes it all.
  *  - Weed: by day the plants give off oxygen, at night they take it; by dawn after a warm calm night
  *    dense lilies are short of it.
+ *  - Shallows: a shallow bay takes the sun; by afternoon its water is a few degrees warmer than the
+ *    open lake, and colder than it before sunrise, which is what draws fish into the shallows to feed.
  * Fish keep to water they can live in: oxygen above their species' OxygenMin, not hotter than their
  * TempHigh. Short of oxygen they leave and, worst off, gulp air at the surface.
  */
@@ -21,6 +23,10 @@ namespace LakeWater
     QUIETLAKE_API float ThermoclineM(const FFishConditions& C);
     /** Water temperature (C) at a depth (m). */
     QUIETLAKE_API float TempC(const FFishConditions& C, float DepthM);
+    /** Water temperature (C) in a place at a depth (m): the profile above with the sun-warmed (and night-chilled) shallows. */
+    QUIETLAKE_API float TempAt(const FFishConditions& C, float X, float Y, float DepthM);
+    /** How close the water in a place at a depth is to the species' favourite temperature, 0 (too cold or hot) .. 1 (just right). */
+    QUIETLAKE_API float TempComfort(EFishSpecies Species, const FFishConditions& C, float X, float Y, float DepthM);
     /** How short of oxygen the weed is, 0..1: it grows through a warm calm night, the most at dawn, and is gone by mid-morning. */
     QUIETLAKE_API float WeedDeficit(const FFishConditions& C);
     /** Weed at a place, 0..1 (lily beds, the weedy backwater). */

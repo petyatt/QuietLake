@@ -1,4 +1,5 @@
 #include "LakeLife.h"
+#include "LakeBirds.h"
 #include "LakeRipples.h"
 #include "LakeGame.h"
 #include "LakeHUD.h"
@@ -182,6 +183,7 @@ void ALakeLife::Step(float DeltaSeconds)
     if (Time >= NextSample) { SampleMotion(Time - NextSample + 0.2f); NextSample = Time + 0.2f; }
     if (Time >= NextEvent) { NextEvent = Time + Random.FRandRange(6.0f, 14.0f); UpdateRandomEvents(); }
     if (Time >= NextSpotSample) { NextSpotSample = Time + 5; SampleSpots(); SamplePrey(); }
+    if (Time >= NextFright) { NextFright = Time + 0.4f; UpdateWaterFright(); }
     if (Time >= NextSchoolCheck) { NextSchoolCheck = Time + 3; UpdateSchools(); }
     if (!bStockLogged && Time > 2 && AllFish.Num() > 50) { bStockLogged = true; LogStock(); }
     if (Time >= NextLog) { NextLog = Time + 30; if (Time > 1) LogStats(); }
@@ -211,6 +213,12 @@ namespace
         const float T = FMath::Clamp(FVector2D::DotProduct(Q - A, AB) / AB.SizeSquared(), 0.0f, 1.0f);
         return FVector2D::Distance(Q, A + AB * T);
     }
+    /** How far off a fish can tell a bait is in the water: its nose reaches further than its eye. */
+    float SenseReach(EFishSpecies Species)
+    {
+        const FFishSpeciesInfo& Info = LakeFish::Info(Species);
+        return FMath::Max(Info.SenseRadius, Info.ScentRadius);
+    }
 }
 
 void ALakeLife::SampleSpots()
@@ -232,7 +240,7 @@ void ALakeLife::SampleSpots()
             if (!Fish->IsFree()) return;
             const float Dist = ReachDistance(Spot, Fish->GetActorLocation());
             Nearest = FMath::Min(Nearest, Dist);
-            if (Dist > LakeFish::Info(Fish->Species).SenseRadius) return;
+            if (Dist > SenseReach(Fish->Species)) return;
             W.Fish[(int32)Fish->Species] += 1;
             ++Here;
             Feeding += Fish->GetGoal() == EFishGoal::Feed;
@@ -298,7 +306,7 @@ void ALakeLife::LogStock()
             Shallows += LakeMap::BackwaterAmount(P.X, P.Y) > 0.5f;
             Bank += LakeMap::ShoreDistance(P.X, P.Y) < 1500;
             bool bReach = false;
-            for (const LakeMap::FSpot& Spot : Spots) bReach |= ReachDistance(Spot, P) < LakeFish::Info(Fish->Species).SenseRadius;
+            for (const LakeMap::FSpot& Spot : Spots) bReach |= ReachDistance(Spot, P) < SenseReach(Fish->Species);
             Reach += bReach;
             if (Fish->GetSchool() >= 0) SchoolIds.Add(Fish->GetSchool());
         }
@@ -858,6 +866,19 @@ void ALakeLife::Disturb(const FVector& At, float Radius, float Strength)
     });
 }
 
+void ALakeLife::UpdateWaterFright()
+{
+#if WITH_DEV_AUTOMATION_TESTS
+    if (GIsAutomationTesting) return;   // tests run the pond without an angler: the water stays quiet
+#endif
+    // A flock coming down low: the fish under it scatter for a moment.
+    const LakeBirds::FSwoop Swoop = LakeBirds::Swoop(GetWorld());
+    if (Swoop.bActive && Swoop.Height < 900)
+    {
+        const float Near = 1 - Swoop.Height / 900.0f;
+        Disturb(Swoop.Point, 480, 0.30f + 0.25f * Near);
+    }
+}
 void ALakeLife::UpdateFootsteps()
 {
     // Steps on the bank carry into the water: walking by the edge makes the fish close in shy
@@ -1045,8 +1066,29 @@ void ALakeLife::LogStats()
         }
     FString Line;
     auto Of = [&](int32 S, EFishGoal G) { return Count[S * (int32)EFishGoal::Count + (int32)G]; };
+    // Apart from what they are busy with, how hungry and how worn out each species is, and how many
+    // are at a spot (feeding or resting there): a shoal that never gets full or never rests shows here.
+    TArray<float> Hungers, Energies;
+    TArray<int32> AtSpots, Kinds;
+    Hungers.Init(0.0f, LakeFish::NumSpecies());
+    Energies.Init(0.0f, LakeFish::NumSpecies());
+    AtSpots.Init(0, LakeFish::NumSpecies());
+    Kinds.Init(0, LakeFish::NumSpecies());
+    for (const TWeakObjectPtr<ALakeFish>& Weak : AllFish)
+        if (const ALakeFish* F = Weak.Get())
+        {
+            const int32 S = (int32)F->Species;
+            Hungers[S] += F->GetHunger();
+            Energies[S] += F->GetEnergy();
+            AtSpots[S] += F->IsAtSpot() ? 1 : 0;
+            ++Kinds[S];
+        }
     for (int32 S = 0; S < LakeFish::NumSpecies(); ++S)
-        Line += FString::Printf(TEXT(" | %s feed %d rest %d cruise %d"), SpeciesNoun((EFishSpecies)S), Of(S, EFishGoal::Feed), Of(S, EFishGoal::Rest), Of(S, EFishGoal::Cruise));
+    {
+        const float N = FMath::Max(1, Kinds[S]);
+        Line += FString::Printf(TEXT(" | %s feed %d rest %d cruise %d need %.2f/%.2f at spot %d"), SpeciesNoun((EFishSpecies)S), Of(S, EFishGoal::Feed), Of(S, EFishGoal::Rest), Of(S, EFishGoal::Cruise),
+            Hungers[S] / N, Energies[S] / N, AtSpots[S]);
+    }
     const ALakeWeather* Weather = ALakeWeather::Get(GetWorld());
     const int32* N = Counters.Signs;
     UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LIFE hour=%.1f fish=%d near=%d%s | signs rise %d bubbles %d swirl %d splash %d scatter %d jump %d | fry attacks %d pike strikes %d eaten %d | into the bank %d (fry hunters %d), over their clearance now %d of %d"),
@@ -1246,11 +1288,15 @@ void ALakeLife::LogWater()
             }
     }
     const float DeepM = LakeMap::Depth(Deepest.X, Deepest.Y) / 100, WeedM = LakeMap::Depth(Weediest.X, Weediest.Y) / 100;
-    FString Line = FString::Printf(TEXT("QUIET_LAKE_WATER hour=%.1f layered %.2f, thermocline %.1f m | deepest (%.1f m): %.1f C %.1f mg/l at 1 m, %.1f C %.1f mg/l at 3 m, %.1f C %.1f mg/l at the bottom | lilies (%.1f m): %.1f mg/l at the top, %.1f near the bottom (short %.2f)"),
+    // The same water at the same depth in two places: a shallow bay in the sun and the open lake.
+    const float ShallowC = LakeWater::TempAt(C, Weediest.X, Weediest.Y, FMath::Max(0.15f, FMath::Min(0.3f, WeedM - 0.1f)));
+    const float OpenC = LakeWater::TempAt(C, Deepest.X, Deepest.Y, FMath::Max(0.15f, FMath::Min(0.3f, WeedM - 0.1f)));
+    FString Line = FString::Printf(TEXT("QUIET_LAKE_WATER hour=%.1f layered %.2f, thermocline %.1f m | deepest (%.1f m): %.1f C %.1f mg/l at 1 m, %.1f C %.1f mg/l at 3 m, %.1f C %.1f mg/l at the bottom | lilies (%.1f m): %.1f C, %.1f mg/l at the top, %.1f near the bottom (short %.2f) | shallows %.1f C against open water %.1f C"),
         Weather->Hours(), LakeWater::Stratification(C), LakeWater::ThermoclineM(C), DeepM,
         LakeWater::TempC(C, 1), LakeWater::OxygenMgL(C, Deepest.X, Deepest.Y, 1), LakeWater::TempC(C, 3), LakeWater::OxygenMgL(C, Deepest.X, Deepest.Y, 3),
         LakeWater::TempC(C, DeepM - 0.2f), LakeWater::OxygenMgL(C, Deepest.X, Deepest.Y, DeepM - 0.2f),
-        WeedM, LakeWater::OxygenMgL(C, Weediest.X, Weediest.Y, 0.2f), LakeWater::OxygenMgL(C, Weediest.X, Weediest.Y, FMath::Max(0.2f, WeedM - 0.15f)), LakeWater::WeedDeficit(C));
+        WeedM, ShallowC, LakeWater::OxygenMgL(C, Weediest.X, Weediest.Y, 0.2f), LakeWater::OxygenMgL(C, Weediest.X, Weediest.Y, FMath::Max(0.2f, WeedM - 0.15f)), LakeWater::WeedDeficit(C),
+        ShallowC, OpenC);
     for (int32 Sp = 0; Sp < LakeFish::NumSpecies(); ++Sp)
     {
         int32 All = 0, Short = 0;

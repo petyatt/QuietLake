@@ -25,6 +25,7 @@
   "gait": { "hoverTurn": 50, "turnRadius": 0.5, "turnAccel": 480, "response": 0.25, "wanderDeg": 20, "wanderHz": 0.11, "kick": 1.0, "kickPeriod": 1.0, "spacing": 1.3 },
 
   "senseRadius": 420,
+  "scentRadius": 260,
   "baits": { "worm": 0.3, "maggot": 0.9, "bread": 1.0 },
   "bite": {
     "minTries": 1, "maxTries": 5, "takeChance": 0.5,

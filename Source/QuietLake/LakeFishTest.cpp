@@ -92,6 +92,8 @@ bool FLakeBaitFoundTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("Roach 2.5 m from the bait: closest %.0f cm, first bite %s"), Nearest,
         FirstBiteAt < 0 ? TEXT("never within 80 s") : *FString::Printf(TEXT("after %.1f s"), FirstBiteAt * Dt)));
+    AddInfo(FString::Printf(TEXT("Roach 2.5 m from the bait: closest %.0f cm, first bite %s"), Nearest,
+        FirstBiteAt < 0 ? TEXT("never within 80 s") : *FString::Printf(TEXT("after %.1f s"), FirstBiteAt * Dt)));
     TestTrue(TEXT("A fish a couple of metres off notices the bait, comes up to it and starts trying it"), FirstBiteAt >= 0);
     if (IsValid(Roach)) Roach->Destroy();
     World->DestroyWorld(false);

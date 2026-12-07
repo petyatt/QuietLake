@@ -12,6 +12,7 @@
   "cruiseSpeed": 16, "burstSpeed": 90, "turnRate": 120, "acceleration": 180, "tailBeat": 7,
   "gait": { "hoverTurn": 30, "turnRadius": 0.7, "turnAccel": 220, "response": 0.55, "wanderDeg": 14, "wanderHz": 0.06, "spacing": 1.6 },
   "senseRadius": 500,
+  "scentRadius": 380,
   "baits": { "worm": 0.8, "maggot": 0.9, "bread": 0.7 },
   "bite": {
     "minTries": 1, "maxTries": 6, "takeChance": 0.45, "pauseMin": 1.0, "pauseMax": 2.5,

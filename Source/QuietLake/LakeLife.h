@@ -203,6 +203,8 @@ private:
     float NextSchoolCheck = 0;
     int32 NextSchoolId = -1;
     void UpdateFootsteps();
+    /** A low bird over the water or a boat crossing it puts the fish down for a while. */
+    void UpdateWaterFright();
     void LogShownMotion();
 
     // Client visuals.
@@ -223,7 +225,7 @@ private:
     TMap<int32, TArray<TWeakObjectPtr<ALakeFish>>> Schools;
     TArray<TWeakObjectPtr<ALakeFish>> AllFish;
     TArray<FVector> Players;
-    float Time = 0, NextDetail = 0, NextEvent = 0, NextLog = 0, NextSample = 0, NextSpotSample = 0;
+    float Time = 0, NextDetail = 0, NextEvent = 0, NextLog = 0, NextSample = 0, NextSpotSample = 0, NextFright = 0;
     bool bStockLogged = false;
     FStats Counters;
     FLakeFoodField FoodField;

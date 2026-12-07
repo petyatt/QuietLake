@@ -33,6 +33,30 @@ float LakeWater::TempC(const FFishConditions& C, float DepthM)
     return Top - 0.3f * FMath::Min(DepthM, Thermo) - 7.0f * Strat * S(Thermo, Thermo + 1.5f, DepthM);
 }
 
+float LakeWater::TempAt(const FFishConditions& C, float X, float Y, float DepthM)
+{
+    const float Base = TempC(C, DepthM);
+    // A shallow bay takes the sun: a metre of water swings a few degrees with the hour, the open lake
+    // hardly at all. The same shallow water gives its heat back after dark: colder than the open lake
+    // before sunrise.
+    const float WaterM = LakeMap::Depth(X, Y) / 100;
+    if (WaterM <= 0) return Base;
+    const float Shallow = 1 - S(1.0f, 4.0f, WaterM);
+    if (Shallow <= 0) return Base;
+    const float Sun = S(-5.0f, 35.0f, C.SunElevation) * (1 - 0.6f * C.Cloud);
+    const float Swing = 3.2f * Shallow;
+    return Base + Swing * (Sun - 0.35f * (1 - Sun));
+}
+
+float LakeWater::TempComfort(EFishSpecies Species, const FFishConditions& C, float X, float Y, float DepthM)
+{
+    const FFishMood& M = LakeFish::Info(Species).Mood;
+    const float T = TempAt(C, X, Y, DepthM);
+    const float Warm = S(M.TempLow, M.TempBest, T);
+    const float NotHot = 1 - S(M.TempBest, M.TempHigh, T);
+    return FMath::Clamp(FMath::Min(Warm, NotHot), 0.0f, 1.0f);
+}
+
 float LakeWater::WeedDeficit(const FFishConditions& C)
 {
     // Dark hours since about half past nine in the evening; after sunrise the plants make it good by mid-morning.
@@ -52,7 +76,7 @@ float LakeWater::WeedAt(float X, float Y)
 
 float LakeWater::OxygenMgL(const FFishConditions& C, float X, float Y, float DepthM)
 {
-    const float T = TempC(C, DepthM);
+    const float T = TempAt(C, X, Y, DepthM);
     float O2 = Saturation(T);
     // Under the thermocline the water is cut off from the air and runs short of oxygen.
     const float Thermo = ThermoclineM(C);
@@ -74,7 +98,7 @@ float LakeWater::LivableAt(EFishSpecies Species, const FFishConditions& C, float
     const FFishSpeciesInfo& Info = LakeFish::Info(Species);
     const float Min = FMath::Max(0.1f, Info.OxygenMin);
     const float Air = S(0.6f * Min, Min, OxygenMgL(C, X, Y, DepthM));
-    const float Heat = 1 - S(Info.Mood.TempHigh, Info.Mood.TempHigh + 3, TempC(C, DepthM));
+    const float Heat = 1 - S(Info.Mood.TempHigh, Info.Mood.TempHigh + 3, TempAt(C, X, Y, DepthM));
     return Air * (0.3f + 0.7f * Heat);
 }
 
