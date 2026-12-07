@@ -1,18 +1,17 @@
 """The engine Water surface with the game's live ripples: /Game/Water/M_VillageWater.
 
 A copy of /Water/Materials/WaterSurface/Water_Material (engine assets stay read only) with one
-addition at the very end of its attribute chain, where two things are added to the Water normal:
-- the slope of the ALakeRipples height field (circles from the float, fish and rain); Ripples /
+addition at the very end of its attribute chain, where these slopes are added to the Water normal:
+- the slope of the ALakeRipples height field (circles from the float and fish); Ripples /
   RippleWindow are set at run time by ALakeRipples;
 - the wind's fine ripple: the engine's tiling water normal map in three sizes, all drifting
   downwind. The engine's own fine ripple pans that map four ways at once and knows no wind, so the
   lake's instance turns it off (TuneVillageWater.py) and ULakeWaves drives this one: WindRipple
   (0 a mirror .. 1 a fresh wind) and RippleDrift (how far the two fine layers have drifted, cm;
   summed on the CPU so that a change of wind never makes the pattern jump).
+- raindrop impacts in world space, including water outside the interactive height field.
 With the defaults (black texture, zero window, no wind ripple) the water is the engine's. Then
 TuneVillageWater.py parents the MI_Village* instances to it.
-
-To rebuild the graph after changing this script, delete Content/Water/M_VillageWater.uasset first.
 
 Run with UnrealEditor-Cmd -run=pythonscript -script=C:/Fish/Tools/CreateVillageWater.py
 """
@@ -50,6 +49,39 @@ if (Amount > 0.001)
     float2 mid = Texture2DSample(Wind, WindSampler, (P.xy - Drift.zw) / 430.0 + 0.37).rg * 2 - 1;
     float2 broad = Texture2DSample(Wind, WindSampler, (P.xy - Drift.zw * 1.6) / 2300.0 + 0.71).rg * 2 - 1;
     slope += (fine * 0.10 * nearby + mid * 0.14 * lerp(0.4, 1.0, nearby) + broad * 0.12) * Amount;
+}
+// Each patch of water has its own impact times. A camera turn only changes which
+// patches are visible. Reject subpixel rings before their normals start to shimmer.
+float footprint = max(length(ddx(P.xy)), length(ddy(P.xy)));
+float visible = (1 - smoothstep(0.8, 3.5, footprint)) * (1 - smoothstep(1600, 3000, distance(C, P)));
+if (Rain > 0.003 && visible > 0)
+{
+    float2 grid = P.xy / 32.0;
+    // Radius is at most half a cell, so these four cells contain every contributing centre.
+    float2 base = floor(grid - 0.5);
+    [unroll] for (int y = 0; y < 2; ++y)
+    [unroll] for (int x = 0; x < 2; ++x)
+    {
+        float2 cell = base + float2(x,y);
+        uint key = asuint(int(cell.x)) * 1597334677u ^ asuint(int(cell.y)) * 3812015801u;
+        key ^= key >> 16; key *= 2246822519u; key ^= key >> 13;
+        float cycle = Seconds * (0.80 + 0.50 * ((key & 255u) / 255.0)) + ((key >> 8) & 65535u) / 65536.0;
+        uint event = key + uint(floor(cycle)) * 747796405u;
+        event ^= event >> 16; event *= 2246822519u; event ^= event >> 13;
+        float gate = (event & 255u) / 256.0;
+        float size = ((event >> 8) & 255u) / 255.0;
+        float age = frac(cycle);
+        float envelope = saturate((Rain - gate) * 16) * smoothstep(0, 0.035, age) * (1 - smoothstep(0.14, 0.72, age));
+        float2 centre = (float2((event >> 16) & 255u, event >> 24) + 0.5) / 256.0;
+        float2 delta = (grid - cell - centre) * 32.0;
+        float dist = length(delta);
+        float radius = lerp(11.0, 19.0, size) * lerp(0.75, 1.0, Rain) * age;
+        float width = 0.68 + age * 0.75 + footprint * 0.42;
+        float crest = (dist - radius) / width;
+        float wake = crest + 3.4;
+        float wave = crest * exp2(-crest * crest) + smoothstep(3, 7, radius) * 0.5 * wake * exp2(-wake * wake);
+        slope += (delta / max(0.25, dist)) * wave * envelope * lerp(0.21, 0.46, size) * lerp(0.56, 1, Rain) * visible;
+    }
 }
 return normalize(float3(-slope, 1));
 """
@@ -131,7 +163,23 @@ else:
     link(root, root_output, joined, names[0])
     link(result, '', joined, names[1])
     assert lib.connect_material_property(joined, '', prop), 'Cannot connect the attributes output'
-    lib.recompile_material(mat)
     unreal.log('QUIET_LAKE_WATER_RIPPLES %s: live rings and wind ripple added to the Water normal (tangent space %s)' % (path, tangent))
 
+rings = next(e for e in lib.get_material_expressions(mat) if isinstance(e, unreal.MaterialExpressionCustom)
+             and e.get_editor_property('description') == 'LakeRipples')
+for name in ('Rain', 'Seconds'):
+    pins = list(rings.get_editor_property('inputs'))
+    names = [str(pin.get_editor_property('input_name')) for pin in pins]
+    if name in names:
+        continue
+    pin = unreal.CustomInput()
+    pin.set_editor_property('input_name', name)
+    pins.append(pin)
+    rings.set_editor_property('inputs', pins)
+    source = (node(mat, unreal.MaterialExpressionTime) if name == 'Seconds' else
+              node(mat, unreal.MaterialExpressionCollectionParameter,
+                   collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Rain'))
+    link(source, '', rings, name)
+rings.set_editor_property('code', RIPPLES)
+lib.recompile_material(mat)
 assert unreal.EditorAssetLibrary.save_loaded_asset(mat), 'Cannot save ' + path

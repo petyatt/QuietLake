@@ -3,6 +3,7 @@
 // and the owner's local interface for them (the ghost under the aim, the prompt over the case, the
 // held keys). The server decides everything; every machine draws the rods and the case itself.
 #include "LakeGame.h"
+#include "LakeCampfire.h"
 #include "LakeHUD.h"
 #include "LakeLife.h"
 #include "LakeMap.h"
@@ -648,11 +649,13 @@ void ALakeCharacter::UpdateLocalInterface(float DeltaSeconds)
         Ghost->Show(Placing == EPlacing::None ? 0 : Placing == EPlacing::Case ? 1 : 2, Where, bPlaceValid);
     }
 
-    // What the crosshair is on: the case lying near, or a rod on the ground.
+    // The nearest interactable under the crosshair.
     const bool bWasCase = bAimCase;
     const int32 WasRod = AimRod;
+    const TWeakObjectPtr<ALakeCampfire> PreviousCampfire = AimCampfire;
     bAimCase = false;
     AimRod = -1;
+    AimCampfire.Reset();
     if (Placing == EPlacing::None && !IsCaseWindowOpen())
     {
         float Best = 420;   // cm along the view
@@ -671,11 +674,24 @@ void ALakeCharacter::UpdateLocalInterface(float DeltaSeconds)
             const FVector B = GroundHoldAt(Slot.Base, Slot.Yaw, Slot.Pitch).TransformPosition(FVector(300, 0, 0));
             if (RayToSegment(Eye, Dir, A, B, T) < 18 && T > 0 && T < Best) { Best = T; bAimCase = false; AimRod = Rod; }
         }
+        FHitResult Hit;
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(CampfireAim), false, this);
+        if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Best, ECC_Visibility, Query))
+        {
+            if (ALakeCampfire* Campfire = Cast<ALakeCampfire>(Hit.GetActor()); Campfire && Campfire->IsWithinReach(*this))
+            {
+                AimCampfire = Campfire;
+                bAimCase = false;
+                AimRod = -1;
+            }
+        }
     }
     AimOptions.Reset();
     if (bAimCase) { AimOptions.Add(TEXT("Открыть")); AimOptions.Add(TEXT("Надеть на спину")); }
     else if (AimRod >= 0) AimOptions.Add(FString::Printf(TEXT("Взять удочку (%s)"), RodName((ERodKind)AimRod)));
-    if (bAimCase != bWasCase || AimRod != WasRod) { AimChoice = 0; InteractDown = -1; }
+    else if (const ALakeCampfire* Campfire = AimCampfire.Get())
+        AimOptions.Add(Campfire->IsLit() ? TEXT("Потушить костёр") : TEXT("Разжечь костёр"));
+    if (bAimCase != bWasCase || AimRod != WasRod || AimCampfire != PreviousCampfire) { AimChoice = 0; InteractDown = -1; }
     AimChoice = AimOptions.Num() ? FMath::Clamp(AimChoice, 0, AimOptions.Num() - 1) : 0;
 
     // F held half a second: do what the prompt shows.
@@ -685,8 +701,9 @@ void ALakeCharacter::UpdateLocalInterface(float DeltaSeconds)
         if (bAimCase && AimChoice == 0) { bCaseWindow = true; CaseWindowAsked = Now; ServerCaseAction(0); }
         else if (bAimCase && AimChoice == 1) ServerCaseAction(2);
         else if (AimRod >= 0) ServerTakeRod((uint8)AimRod);
+        else if (ALakeCampfire* Campfire = AimCampfire.Get()) ServerToggleCampfire(Campfire);
     }
-    if (!bAimCase && AimRod < 0) InteractDown = -1;
+    if (AimOptions.IsEmpty()) InteractDown = -1;
 }
 
 // --- keys --------------------------------------------------------------------------------------
@@ -703,7 +720,12 @@ void ALakeCharacter::CaseKey()
 void ALakeCharacter::InteractPressed()
 {
     if (IsCaseWindowOpen()) { CloseCaseWindow(); return; }
-    if (bAimCase || AimRod >= 0) InteractDown = RealNow(GetWorld());
+    if (!AimOptions.IsEmpty()) InteractDown = RealNow(GetWorld());
+}
+
+void ALakeCharacter::ServerToggleCampfire_Implementation(ALakeCampfire* Campfire)
+{
+    if (IsValid(Campfire)) Campfire->ToggleFrom(*this);
 }
 
 void ALakeCharacter::InteractReleased() { InteractDown = -1; }

@@ -149,6 +149,7 @@ private:
     UPROPERTY() TObjectPtr<class UExponentialHeightFogComponent> Fog;
     UPROPERTY() TArray<TObjectPtr<class ULocalFogVolumeComponent>> LakeMist;
     float LastLakeMist = -1, LastLakeMistLight = -1, LastWaterFog = -1;
+    float LastFogExtinction = -1, LastFogGlow = -1;
     UPROPERTY() TObjectPtr<class UVolumetricCloudComponent> Clouds;
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMaterial;
     float PreviewFrameSeconds = 0;           // previews: frame time before each shot
@@ -166,7 +167,7 @@ private:
     float LastStrikeTime = -1;
     float PreviewStrikeAt = -1;              // previews: a close strike at this server time
     UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WeatherParameters;
-    UPROPERTY() TObjectPtr<class UHierarchicalInstancedStaticMeshComponent> RainTiles;
+    UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RainTiles;
     UPROPERTY() TObjectPtr<class UAudioComponent> RainLightSound;
     UPROPERTY() TObjectPtr<class UAudioComponent> RainHeavySound;
     UPROPERTY() TObjectPtr<class UAudioComponent> CricketSound;

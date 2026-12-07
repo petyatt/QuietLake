@@ -497,15 +497,16 @@ void ALakeRipples::AddRain(float DeltaSeconds)
     const ALakeWeather* Weather = ALakeWeather::Get(GetWorld());
     const float Rain = Weather ? Weather->Current().Rain : 0.0f;
     if (Rain < 0.02f) return;
-    // Drizzle: a drop now and then on every square metre; a downpour: a few per second.
+    // Fine rain rings are rendered in world space by M_VillageWater. Only the occasional
+    // heavier impact needs a displacement large enough to move a float or a lily.
     const float Area = FMath::Square(Simulation.Size() / 100.0f);
-    const float Expected = Area * DeltaSeconds * 2.5f * FMath::Pow(Rain, 1.5f);
+    const float Expected = Area * DeltaSeconds * 0.35f * FMath::Pow(Rain, 1.5f);
     int32 Count = FMath::FloorToInt(Expected) + (Random.FRand() < FMath::Frac(Expected) ? 1 : 0);
     const FVector2D O = Simulation.Origin();
     while (Count-- > 0)
     {
         const FVector2D P = O + FVector2D(Random.FRand(), Random.FRand()) * Simulation.Size();
-        Simulation.Drop(P, Random.FRandRange(0.9f, 1.6f), Random.FRandRange(15.0f, 35.0f));
+        Simulation.Drop(P, GridCell * 0.75f, Random.FRandRange(3.0f, 8.0f));
     }
 }
 

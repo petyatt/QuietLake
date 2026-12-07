@@ -1,4 +1,5 @@
 #include "LakeGame.h"
+#include "LakeCampfire.h"
 #include "LakeMap.h"
 #include "LakeBottom.h"
 #include "LakeWindTest.h"
@@ -751,6 +752,8 @@ void ALakeEnvironment::BeginPlay()
         for (float F : { -570.0f, -470.0f }) for (float S : { -620.0f, -540.0f }) Add(Wood, At(F, S, 38), FVector(0.08f, 0.08f, 0.75f), Face);
         Add(Metal, At(-440, -340, 18), FVector(0.28f, 0.28f, 0.38f), Face);
         Add(Wood, At(-60, -430, 25), FVector(0.45f, 0.45f, 0.5f), Face);
+        if (GetNetMode() != NM_Client)
+            GetWorld()->SpawnActor<ALakeCampfire>(At(-160, -275, 30), Face);
         for (int32 I = 0; I < 5; ++I) Add(Bark, At(-810 + (I % 3) * 26, 750, 15 + (I / 3) * 24), FVector(0.25f, 0.25f, 1.6f), FRotator(90, Yaw, 0));
         Add(Wood, At(-800, -900, 80), FVector(0.12f, 0.12f, 1.6f), Face);
         Add(Wood, At(-800, -900, 175), FVector(0.10f, 1.9f, 0.65f), Face);

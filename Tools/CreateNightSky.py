@@ -23,6 +23,7 @@ inputs = {
     'Atmosphere': node(unreal.MaterialExpressionSkyAtmosphereViewLuminance),
     'MoonDirection': node(unreal.MaterialExpressionVectorParameter, parameter_name='MoonDirection', default_value=unreal.LinearColor(0, 0, 1, 0)),
     'Visibility': node(unreal.MaterialExpressionScalarParameter, parameter_name='Visibility', default_value=0.0),
+    'NightAmbient': node(unreal.MaterialExpressionScalarParameter, parameter_name='NightAmbient', default_value=0.0),
 }
 code = r'''
 float3 d = normalize(-View);
@@ -57,7 +58,9 @@ float texture = 0.94-0.34*maria + 0.025*sin(p.x*33)*sin(p.y*29);
 float limb = 0.5+0.5*sqrt(saturate(1-r*r));
 float horizon = smoothstep(0.015,0.18,d.z);
 float glare = 1-0.85*exp(-max(0,1-dot(d,m))*150);
-return Atmosphere + Visibility*horizon*(star*starColour*brightness*glare*(1-disk)
+// Broad, dim airglow keeps the silhouette legible and reflects as the sky, independent of the moon disk.
+float3 nightSky = lerp(float3(0.0052,0.0075,0.0120), float3(0.0018,0.0032,0.0060), smoothstep(0,0.85,d.z));
+return Atmosphere + NightAmbient*nightSky + Visibility*horizon*(star*starColour*brightness*glare*(1-disk)
     + disk*float3(0.06,0.057,0.052)*texture*limb);
 '''
 custom = node(unreal.MaterialExpressionCustom, code=code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3)

@@ -7,7 +7,7 @@
 /**
  * Main / pause menu, built entirely in C++ (no widget blueprint).
  * Page 0: Play (Continue once in game), Settings, Exit.
- * Page 1: screen resolution, window mode, master volume.
+ * Page 1: screen resolution, window mode, hardware ray tracing and master volume.
  * Page 2: controls and tips, opened from the "Подсказки" line at the bottom.
  */
 UCLASS()
@@ -39,6 +39,7 @@ private:
     UPROPERTY() TObjectPtr<class UTextBlock> PlayLabel;
     UPROPERTY() TObjectPtr<class UComboBoxString> Resolution;
     UPROPERTY() TObjectPtr<class UComboBoxString> WindowMode;
+    UPROPERTY() TObjectPtr<class UComboBoxString> RayTracing;
     UPROPERTY() TObjectPtr<class USlider> Volume;
     UPROPERTY() TObjectPtr<class UTextBlock> VolumeValue;
     UPROPERTY() TObjectPtr<class UWidget> HelpLine;

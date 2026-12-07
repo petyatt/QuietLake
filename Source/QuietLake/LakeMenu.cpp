@@ -23,10 +23,13 @@
 #include "Widgets/SWindow.h"
 #include "Engine/World.h"
 #include "GameFramework/GameUserSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "RenderUtils.h"
+#include "RHI.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 
@@ -35,6 +38,26 @@ namespace
     const FLinearColor Ink(0.92f, 0.9f, 0.84f);          // warm off-white, matches the misty dawn
     const FLinearColor Muted(0.65f, 0.68f, 0.66f);
     const TCHAR* SettingsSection = TEXT("/Script/QuietLake.LakeSettings");
+
+    bool SupportsHardwareRayTracing()
+    {
+        return GIsRHIInitialized && !GUsingNullRHI && IsRayTracingAllowed();
+    }
+
+    void ApplyHardwareRayTracing(bool bRequested)
+    {
+        const bool bEnabled = bRequested && SupportsHardwareRayTracing();
+        auto SetIfChanged = [](const TCHAR* Name, int32 Value)
+        {
+            IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+            if (Variable && Variable->GetInt() != Value) Variable->Set(Value, ECVF_SetByGameOverride);
+        };
+        SetIfChanged(TEXT("r.RayTracing.Enable"), bEnabled ? 1 : 0);
+        // Off uses the project's screen-space water reflections. On lets Lumen trace the scene.
+        SetIfChanged(TEXT("r.Water.SingleLayer.Reflection"), bEnabled ? 1 : 3);
+        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_RAY_TRACING supported=%d enabled=%d water=%s"),
+            SupportsHardwareRayTracing(), bEnabled && IsRayTracingEnabled(), bEnabled ? TEXT("Lumen") : TEXT("SSR"));
+    }
 }
 
 // --- widget ------------------------------------------------------------------------------
@@ -115,6 +138,8 @@ TSharedRef<SWidget> ULakeMenuWidget::RebuildWidget()
         WindowMode = WidgetTree->ConstructWidget<UComboBoxString>();
         for (const TCHAR* Mode : { TEXT("Полный экран"), TEXT("Окно без рамки"), TEXT("Окно") }) WindowMode->AddOption(Mode);
         Row(TEXT("Режим экрана"), WindowMode);
+        RayTracing = WidgetTree->ConstructWidget<UComboBoxString>();
+        Row(TEXT("Аппаратная трассировка лучей"), RayTracing);
         UHorizontalBox* VolumeRow = WidgetTree->ConstructWidget<UHorizontalBox>();
         Volume = WidgetTree->ConstructWidget<USlider>();
         Volume->SetMinValue(0);
@@ -205,6 +230,16 @@ void ULakeMenuWidget::FillSettings()
     if (GEngine && GEngine->GameViewport && GEngine->GameViewport->GetWindow().IsValid())
         Mode = GEngine->GameViewport->GetWindow()->GetWindowMode();
     WindowMode->SetSelectedIndex(Mode == EWindowMode::Fullscreen ? 0 : Mode == EWindowMode::WindowedFullscreen ? 1 : 2);
+    const bool bSupported = SupportsHardwareRayTracing();
+    RayTracing->ClearOptions();
+    if (bSupported)
+    {
+        RayTracing->AddOption(TEXT("Выкл."));
+        RayTracing->AddOption(TEXT("Вкл. · Lumen"));
+    }
+    else RayTracing->AddOption(TEXT("Недоступна"));
+    RayTracing->SetIsEnabled(bSupported);
+    RayTracing->SetSelectedIndex(bSupported && IsRayTracingEnabled() ? 1 : 0);
     const float V = ALakePlayerController::LoadVolume();
     Volume->SetValue(V);
     VolumeValue->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V * 100))));
@@ -263,6 +298,13 @@ void ULakeMenuWidget::OnApply()
     User->SetFullscreenMode(Mode == 0 ? EWindowMode::Fullscreen : Mode == 1 ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
     User->ApplySettings(false);
     User->SaveSettings();
+    if (SupportsHardwareRayTracing())
+    {
+        const bool bEnabled = RayTracing->GetSelectedIndex() == 1;
+        ApplyHardwareRayTracing(bEnabled);
+        GConfig->SetBool(SettingsSection, TEXT("HardwareRayTracing"), bEnabled, GGameUserSettingsIni);
+        GConfig->Flush(false, GGameUserSettingsIni);
+    }
 }
 
 // --- player controller ---------------------------------------------------------------------
@@ -295,6 +337,14 @@ void ALakePlayerController::BeginPlay()
     Super::BeginPlay();
     if (!IsLocalController()) return;
     ApplyVolume(LoadVolume());
+    bool bHardwareRayTracing = false;
+    GConfig->GetBool(SettingsSection, TEXT("HardwareRayTracing"), bHardwareRayTracing, GGameUserSettingsIni);
+#if !UE_BUILD_SHIPPING
+    bool bOverrideRayTracing;
+    if (FParse::Bool(FCommandLine::Get(), TEXT("LakeHardwareRT="), bOverrideRayTracing))
+        bHardwareRayTracing = bOverrideRayTracing;
+#endif
+    ApplyHardwareRayTracing(bHardwareRayTracing);
     // Automated preview runs go straight into the game.
     FString ScenePreview;
     if (FParse::Value(FCommandLine::Get(), TEXT("ScenePreview="), ScenePreview)) { bStarted = true; return; }

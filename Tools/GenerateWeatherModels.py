@@ -2,21 +2,20 @@
 
     blender --background --factory-startup --python Tools/GenerateWeatherModels.py
 
-SM_RainTile: a 12 x 12 m tile, 14 m tall, of 1000 thin rain streaks (two crossed quads each).
+SM_RainTile: a centred 12 x 12 m tile, 14 m tall, of rain streaks (one quad each).
 The streaks do not move in the mesh; M_Rain animates them. Vertex colour per streak:
   R = fall phase, G = which rain intensity shows it (a streak is drawn when G < Rain),
   B = its height in the tile (0..1), A = 0 at the top of a streak, 1 at its bottom.
-Nine tiles around the camera, snapped to a 12 m grid, give world-fixed rain.
+UV.x runs across the streak. The material turns its width towards the camera.
 Output: Tools/GeneratedWeather/SM_RainTile.fbx
 """
 import os
 import random
 import bmesh
 import bpy
-from mathutils import Vector
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'GeneratedWeather')
-TILE, HEIGHT, COUNT, LENGTH, WIDTH = 12.0, 14.0, 1000, 0.55, 0.004
+TILE, HEIGHT, COUNT, LENGTH, WIDTH = 12.0, 14.0, 780, 0.20, 0.004
 
 
 def main():
@@ -25,17 +24,18 @@ def main():
     rnd = random.Random(2026)
     bm = bmesh.new()
     col = bm.loops.layers.color.new('Col')
+    uv = bm.loops.layers.uv.new('UVMap')
     for _ in range(COUNT):
-        x, y = rnd.uniform(0, TILE), rnd.uniform(0, TILE)
+        x, y = rnd.uniform(-TILE / 2, TILE / 2), rnd.uniform(-TILE / 2, TILE / 2)
         b = rnd.random()
         z = b * HEIGHT
         phase, gate = rnd.random(), rnd.random()
-        for dx, dy in ((WIDTH, 0), (0, WIDTH)):
-            v = [bm.verts.new(Vector((x - dx, y - dy, z))), bm.verts.new(Vector((x + dx, y + dy, z))),
-                 bm.verts.new(Vector((x + dx, y + dy, z - LENGTH))), bm.verts.new(Vector((x - dx, y - dy, z - LENGTH)))]
-            f = bm.faces.new(v)
-            for loop, a in zip(f.loops, (0.0, 0.0, 1.0, 1.0)):
-                loop[col] = (phase, gate, b, a)
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        face = bm.faces.new([bm.verts.new((x + (2 * u - 1) * WIDTH, y, z - a * LENGTH))
+                             for u, a in corners])
+        for loop, (u, a) in zip(face.loops, corners):
+            loop[col] = (phase, gate, b, a)
+            loop[uv].uv = (u, 1 - a)
     mesh = bpy.data.meshes.new('SM_RainTile')
     bm.to_mesh(mesh)
     bm.free()

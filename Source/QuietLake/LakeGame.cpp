@@ -168,7 +168,7 @@ namespace
         const TCHAR* Flags[] = { TEXT("LakePreview"), TEXT("BitePreview"), TEXT("LandPreview"), TEXT("CastPreview"),
             TEXT("RodPreview"), TEXT("LeaderPreview"), TEXT("RetrievePreview"), TEXT("LinePreview"), TEXT("GroundbaitPreview"),
             TEXT("FightPreview"), TEXT("MouthPreview"), TEXT("WeatherPreview"), TEXT("NightPreview"), TEXT("CloudPreview"),
-            TEXT("FrontPreview"), TEXT("MapPreview"), TEXT("CasePreview"), TEXT("FisherPreview"), TEXT("PlantPreview"),
+            TEXT("FrontPreview"), TEXT("MapPreview"), TEXT("CasePreview"), TEXT("CampfirePreview"), TEXT("FisherPreview"), TEXT("PlantPreview"),
             TEXT("LifePreview"), TEXT("FishPreview"), TEXT("WaterPreview"), TEXT("ScreenshotTest"), TEXT("FishingBench") };
         for (const TCHAR* Flag : Flags) if (FParse::Param(FCommandLine::Get(), Flag)) return true;
         FString Value;

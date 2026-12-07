@@ -3,6 +3,8 @@
 // lifted out of the water. Each one sets the scene, takes screenshots into Saved/, logs what it
 // measured (QUIET_LAKE_* lines) and quits.
 #include "LakeGame.h"
+#include "LakeCampfire.h"
+#include "EngineUtils.h"
 #include "LakeWaves.h"
 #include "LakeFood.h"
 #include "LakeLife.h"
@@ -57,6 +59,61 @@ void ALakeCharacter::RunRodDiagnostics(float DeltaSeconds)
 void ALakeCharacter::RunPreviews()
 {
     RunFishingBench();
+    if (FParse::Param(FCommandLine::Get(), TEXT("CampfirePreview")) && GetNetMode() == NM_Standalone)
+    {
+        auto At = [this](float Seconds, TFunction<void()> Action)
+        {
+            FTimerHandle Timer;
+            GetWorldTimerManager().SetTimer(Timer, MoveTemp(Action), Seconds, false);
+        };
+        auto Key = [this](EInputEvent Event)
+        {
+            if (APlayerController* PC = Cast<APlayerController>(GetController()))
+                PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, Event, Event == IE_Pressed ? 1.0f : 0.0f));
+        };
+        auto Check = [this](bool bLit, const TCHAR* Filename)
+        {
+            const ALakeCampfire* Fire = AimCampfire.Get();
+            if (!Fire || Fire->IsLit() != bLit)
+            {
+                UE_LOG(LogTemp, Error, TEXT("QUIET_LAKE_CAMPFIRE_CHECK failed for %s, aim=%s"), Filename, *GetNameSafe(Fire));
+                FPlatformMisc::RequestExitWithStatus(false, 1);
+                return;
+            }
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_CAMPFIRE_CHECK lit=%d prompt=%s"), bLit, *AimOptions[0]);
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / Filename, true, false);
+        };
+        At(2.0f, [this]
+        {
+            if (ALakePlayerController* PC = Cast<ALakePlayerController>(GetController())) PC->CloseMenu();
+            StowRodsInCase();
+            if (ALakeWeather* Weather = ALakeWeather::Get(GetWorld()))
+            {
+                FLakeWeatherState Calm;
+                Calm.Cloud = 0.1f;
+                Calm.Fog = Calm.Wind = 0;
+                Weather->SetWeatherNow(Calm);
+                Weather->SetHours(23.5f);
+            }
+            TActorIterator<ALakeCampfire> Fire(GetWorld());
+            if (!Fire || !GetController())
+            {
+                UE_LOG(LogTemp, Error, TEXT("QUIET_LAKE_CAMPFIRE_CHECK could not find campfire or player"));
+                FPlatformMisc::RequestExitWithStatus(false, 1);
+                return;
+            }
+            GetController()->SetControlRotation((Fire->GetActorLocation() - GetPawnViewLocation()).Rotation());
+        });
+        At(7.0f, [Check] { Check(false, TEXT("Campfire_Unlit.png")); });
+        At(7.6f, [Key] { Key(IE_Pressed); });
+        At(8.5f, [Key] { Key(IE_Released); });
+        At(10.5f, [Check] { Check(true, TEXT("Campfire_Lit.png")); });
+        At(11.1f, [Key] { Key(IE_Pressed); });
+        At(12.0f, [Key] { Key(IE_Released); });
+        At(13.0f, [Check] { Check(false, TEXT("Campfire_Extinguished.png")); });
+        At(14.0f, [] { FPlatformMisc::RequestExitWithStatus(false, 0); });
+        return;
+    }
     // -LookFrom=X,Y,Yaw,Pitch (world cm, degrees): a still camera exactly there, for reproducing a
     // player's screenshot, plus the ground profile straight ahead.
     if (FString Look; FParse::Value(FCommandLine::Get(), TEXT("LookFrom="), Look, false) && GetNetMode() == NM_Standalone)

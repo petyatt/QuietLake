@@ -1,4 +1,5 @@
 #include "LakeWeather.h"
+#include "LakeCampfire.h"
 #include "LakeGame.h"
 #include "LakeMap.h"
 #include "Net/UnrealNetwork.h"
@@ -14,7 +15,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Components/VolumetricCloudComponent.h"
-#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -38,6 +39,9 @@
 namespace
 {
     float S(float A, float B, float X) { return FMath::SmoothStep(A, B, X); }
+    constexpr float HazeThreshold = 0.32f;
+    constexpr float FogThreshold = 0.55f;
+    constexpr float DrizzleThreshold = 0.08f;
 
     /** Typical weathers with ranges for each value; the server rolls one and blends towards it. */
     struct FPreset { const TCHAR* Name; float Weight; FVector2f Cloud, Fog, Rain, Wind; bool bFoggy, bRainy; };
@@ -165,10 +169,10 @@ FString ALakeWeather::Describe() const
     FString Sky;
     if (W.Rain > 0.75f) Sky = TEXT("Ливень");
     else if (W.Rain > 0.35f) Sky = TEXT("Дождь");
-    else if (W.Rain > 0.08f) Sky = TEXT("Морось");
+    else if (W.Rain > DrizzleThreshold) Sky = TEXT("Морось");
     else if (FogNow > 0.85f) Sky = TEXT("Густой туман");
-    else if (FogNow > 0.55f) Sky = TEXT("Туман");
-    else if (FogNow > 0.32f) Sky = TEXT("Дымка");
+    else if (FogNow > FogThreshold) Sky = TEXT("Туман");
+    else if (FogNow > HazeThreshold) Sky = TEXT("Дымка");
     else if (W.Cloud > 0.8f) Sky = TEXT("Пасмурно");
     else if (W.Cloud > 0.45f) Sky = TEXT("Облачно");
     else Sky = Daylight() > 0.3f ? TEXT("Ясно") : TEXT("Ясная ночь");
@@ -524,6 +528,9 @@ void ALakeWeather::BeginPlay()
             };
         const bool bGroundLight = FParse::Param(FCommandLine::Get(), TEXT("GroundLightPreview"));
         const bool bWaterLight = FParse::Param(FCommandLine::Get(), TEXT("WaterLightPreview"));
+        const bool bRainGrass = FParse::Param(FCommandLine::Get(), TEXT("RainGrassTurnPreview"));
+        const bool bRainTurn = bRainGrass || FParse::Param(FCommandLine::Get(), TEXT("RainTurnPreview"));
+        const bool bRayTracingPreview = FParse::Param(FCommandLine::Get(), TEXT("RayTracingPreview"));
         if (bGroundLight)
             Shots = {
                 { 19.0f, 0.02f, 0, 0, 0, TEXT("GroundLight_Sun.png") },
@@ -542,6 +549,25 @@ void ALakeWeather::BeginPlay()
                 { 1.25f, 0.55f, 0.95f, 0, 0.08f, TEXT("WaterLight_Moon_Fog.png"), 0, 0, 0, true }
             };
         }
+        if (bRainTurn)
+            Shots = {
+                { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainTurn_East.png"), 0, -16 },
+                { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainTurn_West.png"), 180, -16 },
+                { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainTurn_North.png"), -90, -16 },
+                { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainTurn_South.png"), 90, -16 },
+                { 13, 0.94f, 0.1f, 0.18f, 0.18f, TEXT("RainTurn_Drizzle.png"), 90, -36 },
+                { 13, 0.94f, 0.1f, 0.0f, 0.18f, TEXT("RainTurn_Dry.png"), 90, -36 },
+            };
+        if (bRayTracingPreview)
+            Shots = {
+                { 12.5f, 0.1f, 0, 0, 0.05f, TEXT("RayTracing_Houses.png"), 90, -10 },
+                { 23.5f, 0.1f, 0, 0, 0.05f, TEXT("RayTracing_Campfire.png") },
+            };
+        if (bRainGrass)
+            Shots = {
+                { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainGrass_Before.png"), 0, -6 },
+                { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainGrass_Settled.png"), 180, -37 },
+            };
         // The night run does not wait for the day: the first pose is set as soon as the world exists.
         // Ten seconds per night frame, and the camera is already in place ten seconds before the
         // shot: the auto exposure needs that long to settle, so each frame shows what the player
@@ -553,8 +579,9 @@ void ALakeWeather::BeginPlay()
         {
             const FShot Shot = Shots[I];
             const float At = First + I * Gap;
+            const bool bCampfireShot = bRayTracingPreview && I == 1;
             FTimerHandle Pose, Snap;
-            GetWorldTimerManager().SetTimer(Pose, [this, Shot, PoseLead, bGroundLight, bWaterLight]
+            GetWorldTimerManager().SetTimer(Pose, [this, Shot, PoseLead, bGroundLight, bWaterLight, bRainTurn, bRainGrass, bRayTracingPreview, bCampfireShot]
             {
                 FLakeWeatherState W;
                 W.Cloud = Shot.Cloud; W.Fog = Shot.Fog; W.Rain = Shot.Rain; W.Wind = Shot.Wind; W.WindYaw = 60;
@@ -569,6 +596,39 @@ void ALakeWeather::BeginPlay()
                 if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
                     if (APawn* Pawn = PC->GetPawn())
                     {
+                        if (bCampfireShot)
+                        {
+                            PC->SetViewTarget(Pawn);
+                            for (TActorIterator<ALakeCampfire> Fire(GetWorld()); Fire; ++Fire)
+                            {
+                                PC->SetControlRotation((Fire->GetActorLocation() - Pawn->GetPawnViewLocation()).Rotation());
+                                Fire->ToggleFrom(*Pawn);
+                                break;
+                            }
+                            return;
+                        }
+                        if (bRainTurn || bRayTracingPreview)
+                        {
+                            ACameraActor* Cam = Cast<ACameraActor>(PC->GetViewTarget());
+                            if (!Cam) Cam = GetWorld()->SpawnActor<ACameraActor>();
+                            if (Cam)
+                            {
+                                const FVector2D Meadow(8400, 18250);
+                                const FVector Eye = bRainGrass
+                                    ? FVector(Meadow, LakeMap::Ground(Meadow.X, Meadow.Y) + 165)
+                                    : FVector(LakeMap::Centre, LakeMap::SurfaceZ + 160);
+                                Cam->SetActorLocationAndRotation(Eye, FRotator(Shot.Pitch, Shot.Turn, 0));
+                                PC->SetViewTarget(Cam);
+                                if (Shot.Turn == 180)
+                                {
+                                    FTimerHandle FirstFrame;
+                                    GetWorldTimerManager().SetTimer(FirstFrame, [bRainGrass] {
+                                        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / (bRainGrass ? TEXT("RainGrass_JustTurned.png") : TEXT("RainTurn_JustTurned.png")), true, false);
+                                    }, 0.1f, false);
+                                }
+                            }
+                            return;
+                        }
                         if (bGroundLight || bWaterLight)
                         {
                             const FVector2D Meadow(8400, 18250);
@@ -809,14 +869,18 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             }
         }
         WeatherParameters = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Weather/MPC_Weather.MPC_Weather"));
-        RainTiles = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+        RainTiles = NewObject<UInstancedStaticMeshComponent>(this);
         RainTiles->SetupAttachment(RootComponent);
         RainTiles->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weather/SM_RainTile.SM_RainTile")));
         RainTiles->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         RainTiles->SetCastShadow(false);
+        RainTiles->SetCanEverAffectNavigation(false);
         RainTiles->SetUsingAbsoluteLocation(true);
+        constexpr float RainTileSize = 1200;
+        for (int32 Y = -2; Y <= 2; ++Y)
+            for (int32 X = -2; X <= 2; ++X)
+                RainTiles->AddInstance(FTransform(FVector(X * RainTileSize, Y * RainTileSize, 0)));
         RainTiles->RegisterComponent();
-        for (int32 I = 0; I < 9; ++I) RainTiles->AddInstance(FTransform::Identity, true);
         auto Sound = [this](const TCHAR* Name)
         {
             auto* A = NewObject<UAudioComponent>(this);
@@ -846,12 +910,15 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             ExposureVolume->Settings.bOverride_AutoExposureMethod = true;
             ExposureVolume->Settings.bOverride_AutoExposureSpeedUp = true;
             ExposureVolume->Settings.bOverride_AutoExposureSpeedDown = true;
+            ExposureVolume->Settings.bOverride_ColorGammaShadows = true;
         }
         bBound = true;
     }
 
     const FLakeWeatherState W = Current();
     const float FogNow = EffectiveFog();
+    const float MistVisibility = S(HazeThreshold, FogThreshold, FogNow);
+    const float FogVisibility = FMath::Max(MistVisibility, S(DrizzleThreshold, 0.35f, W.Rain));
     float Elevation;
     const FVector ToSun = SunDirection(&Elevation);
     const float Day = S(-6.0f, 4.0f, Elevation);
@@ -863,6 +930,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         const FVector ToMoon = FVector(-ToSun.X, -ToSun.Y, FMath::Max(0.3f, -ToSun.Z * 0.8f + 0.2f)).GetSafeNormal();
         NightSkyMaterial->SetVectorParameterValue(TEXT("MoonDirection"), FLinearColor(ToMoon.X, ToMoon.Y, ToMoon.Z));
         NightSkyMaterial->SetScalarParameterValue(TEXT("Visibility"), Night * DirectVisibility);
+        NightSkyMaterial->SetScalarParameterValue(TEXT("NightAmbient"), Night * FMath::Lerp(1.0f, 0.58f, Overcast));
         NightSky->SetVisibility(Night > 0.001f);
         if (APlayerController* PC = World->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
             NightSky->SetWorldLocation(PC->PlayerCameraManager->GetCameraLocation());
@@ -919,44 +987,28 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         Moon->SetVisibility(LastMoon > 0);
         if (CloudMaterial && bOwnClouds) CloudMaterial->SetScalarParameterValue(TEXT("NightGlow"), LastMoon * 0.12f);
     }
-    // Under a thick cloud the whole sky is dimmer, more so in rain. At night the sky is only the
-    // moon: left at daylight strength it lit the fog and the whole valley like day
-    // (and the fog showed banding in the sky), so its intensity follows the sun.
-    if (SkyLight && Changed(LastSky, FMath::Lerp(0.07f, 1.0f, Day) * FMath::Lerp(1.0f, 0.8f, W.Cloud * W.Cloud) * FMath::Lerp(1.0f, 0.6f, W.Rain), 0.01f))
+    // Let the captured night sky fill shadows. Heavy clouds and rain reduce that fill.
+    if (SkyLight && Changed(LastSky, FMath::Lerp(0.22f, 1.0f, Day) * FMath::Lerp(1.0f, 0.8f, W.Cloud * W.Cloud) * FMath::Lerp(1.0f, 0.6f, W.Rain), 0.01f))
         SkyLight->SetIntensity(LastSky);
     if (Atmosphere)
     {
-        // A grey sky under cloud and rain: less blue scattering, more milky haze.
-        if (Changed(LastMie, 0.004f + 0.003f * FogNow + 0.02f * W.Rain + 0.006f * W.Cloud, 0.0002f)) Atmosphere->SetMieScatteringScale(LastMie);
+        // Keep clear air nearly free of aerosol haze while clouds and rain retain their softer light.
+        const float Aerosols = FMath::Max(FogVisibility, S(0.45f, 0.8f, W.Cloud));
+        const float Mie = FMath::Lerp(0.0006f, 0.004f + 0.003f * FogNow + 0.02f * W.Rain + 0.006f * W.Cloud, Aerosols);
+        if (Changed(LastMie, Mie, 0.0002f)) Atmosphere->SetMieScatteringScale(LastMie);
         if (Changed(LastRayleigh, FMath::Lerp(0.0331f, 0.012f, Overcast * 0.85f), 0.0003f)) Atmosphere->SetRayleighScatteringScale(LastRayleigh);
     }
     if (Post)
     {
-        // By day the eye adapts only part of the way: a grey or rainy day must look darker than a
-        // sunny one, not be brightened back to it. Measured with -ExposureProbe, free adaptation
-        // settles at EV100 -0.1 at a clear noon, -3.3 against a low sun, and drops with the
-        // sunlight the cloud lets through (-2.5 overcast, -3.35 in a downpour) while fog raises it.
-        // The exposure is held in a narrow band that follows only half of the loss of sunlight,
-        // and a little darker overall than before. At night adaptation stops early, which keeps
-        // the night dark but readable.
-        const float SunShare = FMath::Lerp(1.0f, 0.12f, Overcast * Overcast);
-        const float ClearEV = FMath::Lerp(-3.3f, -0.1f, S(0.0f, 35.0f, Elevation));
-        const float DayEV = ClearEV + 0.3f + 0.5f * FMath::Log2(SunShare) + 1.3f * FogNow;
-        // Night: the adaptation is clamped to a dark target, never allowed to lift a near-black sky
-        // to daytime (that showed as a bright blue night with banding and flicker in the sky).
-        // Larger brightness values mean a darker exposure; the night sits several stops below the
-        // old dusk-like target, and the adaptation is fast so the switch to night does not creep up
-        // as a brightening ramp over many seconds.
         if (ExposureVolume)
         {
             FPostProcessSettings& PP = ExposureVolume->Settings;
-            // The engine's own luminance range stays as it is; the night is darkened by exposure
-            // compensation, and adaptation is fast so the change to night does not show as a slow
-            // brightening ramp (the histogram settles within a few frames).
+            // Keep the night subdued while retaining shoreline detail, including when looking away from the moon.
             PP.AutoExposureMethod = AEM_Histogram;
-            PP.AutoExposureBias = FMath::Lerp(-3.2f, 0.0f, Day);
+            PP.AutoExposureBias = FMath::Lerp(-2.2f, 0.0f, Day);
             PP.AutoExposureSpeedUp = FMath::Lerp(8.0f, 2.0f, Day);
             PP.AutoExposureSpeedDown = FMath::Lerp(8.0f, 1.5f, Day);
+            PP.ColorGammaShadows = FMath::Lerp(FVector4(1.05, 1.09, 1.15, 1), FVector4(1, 1, 1, 1), Day);
         }
 #if !UE_BUILD_SHIPPING
         // -ExposureProbe: free adaptation and the HDR debug view, to read what the eye would choose.
@@ -971,7 +1023,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     }
 
     // Fog: a thin haze over the valley and a dense layer on the water; mist on calm mornings.
-    const float MistStrength = FMath::Clamp(2.0f * (FogNow - W.Fog) + 0.25f * W.Fog, 0.0f, 1.0f)
+    const float MistStrength = MistVisibility * FMath::Clamp(2.0f * (FogNow - W.Fog) + 0.25f * W.Fog, 0.0f, 1.0f)
         * (1.0f - S(0.12f, 0.45f, W.Wind)) * (1.0f - W.Rain);
     if (LakeMist.Num() && Changed(LastLakeMist, MistStrength, 0.005f))
     {
@@ -989,19 +1041,26 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         for (ULocalFogVolumeComponent* Mist : LakeMist)
             Mist->SetFogEmissive(FLinearColor(0.8f, 0.9f, 1.0f) * MistLight);
     }
-    if (Fog && Changed(LastFog, FogNow + 3.0f * W.Rain, 0.004f))
+    if (Fog)
     {
-        Fog->SetFogDensity(0.01f + 0.032f * FogNow + 0.02f * W.Rain);
-        Fog->SetVolumetricFogExtinctionScale(0.5f + 0.8f * FogNow + 0.4f * W.Rain);
-    }
-    const float LowFog = LakeMist.Num() ? FMath::Lerp(W.Fog, FogNow, 0.35f) : FogNow;
-    if (Fog && Changed(LastWaterFog, LowFog, 0.004f))
-    {
-        FExponentialHeightFogData Water = Fog->SecondFogData;
-        Water.FogDensity = 0.02f + 0.26f * LowFog;
-        Water.FogHeightFalloff = 2.0f;
-        Water.FogHeightOffset = -100.0f;
-        Fog->SetSecondFogData(Water);
+        const float Density = FogVisibility * (0.01f + 0.032f * FogNow + 0.02f * W.Rain);
+        if (Changed(LastFog, Density, 0.00015f)) Fog->SetFogDensity(LastFog);
+        const float Extinction = 0.5f + 0.8f * FogNow + 0.4f * W.Rain;
+        if (Changed(LastFogExtinction, Extinction, 0.005f)) Fog->SetVolumetricFogExtinctionScale(LastFogExtinction);
+
+        const float LowFog = LakeMist.Num() ? FMath::Lerp(W.Fog, FogNow, 0.35f) : FogNow;
+        const float WaterDensity = FogVisibility * (0.02f + 0.26f * LowFog);
+        if (Changed(LastWaterFog, WaterDensity, 0.0008f))
+        {
+            FExponentialHeightFogData Water = Fog->SecondFogData;
+            Water.FogDensity = LastWaterFog;
+            Water.FogHeightFalloff = 2.0f;
+            Water.FogHeightOffset = -100.0f;
+            Fog->SetSecondFogData(Water);
+        }
+        // Only existing fog scatters the blue night light.
+        if (Changed(LastFogGlow, FogVisibility * (1.0f - Day), 0.005f))
+            Fog->SetVolumetricFogEmissive(FLinearColor(0.005f, 0.008f, 0.013f) * LastFogGlow);
     }
     // A misty dawn is milky white, not orange: a low sun lights the fog only weakly (its light is
     // reddened by the long way through the air), the cool light of the sky lights most of it.
@@ -1138,8 +1197,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             MPC->SetScalarParameterValue(TEXT("Sunshine"), Day * (1 - S(0.35f, 0.9f, W.Cloud)) * (1 - S(0.3f, 0.8f, EffectiveFog())) * (1 - W.Rain));
         }
 
-    // Rain: nine identical 12 m tiles on a world grid around the camera, so the streaks stay put
-    // in the world while the angler walks.
+    // The padded grid covers the material's 15.5 m fade in every direction, including wind drift.
     FVector Camera = FVector::ZeroVector;
     if (APlayerController* PC = World->GetFirstPlayerController())
         if (PC->PlayerCameraManager) Camera = PC->PlayerCameraManager->GetCameraLocation();
@@ -1147,9 +1205,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     if (W.Rain > 0.01f)
     {
         constexpr float Tile = 1200.0f;
-        const float BaseX = FMath::FloorToFloat(Camera.X / Tile) * Tile, BaseY = FMath::FloorToFloat(Camera.Y / Tile) * Tile;
-        for (int32 I = 0; I < 9; ++I)
-            RainTiles->UpdateInstanceTransform(I, FTransform(FVector(BaseX + (I % 3 - 1) * Tile, BaseY + (I / 3 - 1) * Tile, Camera.Z - 400)), true, I == 8, true);
+        RainTiles->SetWorldLocation(FVector(FMath::GridSnap(Camera.X, Tile), FMath::GridSnap(Camera.Y, Tile), Camera.Z - 550));
     }
 
     // Ambience: rain, wind and crickets on warm dry nights (no birds: they are not wanted here).

@@ -5,6 +5,8 @@
 #include "LakeFish.h"
 #include "LakeGame.generated.h"
 
+class ALakeCampfire;
+
 /** The pole in the angler's hands. All are 6 m long; the weight changes how they move: a light
  *  carbon pole swings quick and easy, a heavy fibreglass one slowly, lagging and springing more. */
 UENUM()
@@ -326,6 +328,7 @@ public:
     /** What the crosshair is on: the case lying near (Open / Put on the back), or a rod on the ground. */
     bool bAimCase = false;
     int32 AimRod = -1;
+    TWeakObjectPtr<ALakeCampfire> AimCampfire;
     TArray<FString> AimOptions;
     int32 AimChoice = 0;
     /** Real time F / R went down (-1: up). */
@@ -438,6 +441,7 @@ private:
     UFUNCTION(Server, Reliable) void ServerPlaceCase(FVector_NetQuantize10 At, float Yaw);
     /** 0 open, 1 close, 2 put it on the back. */
     UFUNCTION(Server, Reliable) void ServerCaseAction(uint8 Action);
+    UFUNCTION(Server, Reliable) void ServerToggleCampfire(ALakeCampfire* Campfire);
     /** Move a rod in the open case: Target 0..2 a compartment, 3 the hands. */
     UFUNCTION(Server, Reliable) void ServerMoveRod(uint8 Rod, uint8 Target);
     UFUNCTION(Server, Reliable) void ServerLayRod(FVector_NetQuantize10 At, float Yaw);
