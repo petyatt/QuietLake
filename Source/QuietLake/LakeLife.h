@@ -191,6 +191,7 @@ private:
     void RunPreview();
     void RunFishPreview();
     void RunWaterPreview();
+    void RunCarpPreview();
     void SampleMotion(float DeltaSeconds);
     /**
      * Schools join and part (fission-fusion): two schools of species that school together (stock.schoolsWith),

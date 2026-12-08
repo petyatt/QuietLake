@@ -1,0 +1,287 @@
+{
+  "species": "Crucian",
+  "atlas": 4096,
+  "length_cm": 100.00001788139343,
+  "parts": [
+    {
+      "slot": 0,
+      "material": "Material_tripo_part_0.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_0_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_0_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_0_roughness.jpg",
+      "size": [
+        2048,
+        2048
+      ],
+      "normal_size": [
+        2048,
+        2048
+      ],
+      "rough_size": [
+        2048,
+        2048
+      ],
+      "rect": [
+        0,
+        0,
+        2048,
+        2048
+      ],
+      "scale": 0.5,
+      "du": 0.00026415259344503284,
+      "dv": 0.00035244226455688477
+    },
+    {
+      "slot": 9,
+      "material": "Material_tripo_part_new_0",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_new_0_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_new_0_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_new_0_roughness.jpg",
+      "size": [
+        1024,
+        1024
+      ],
+      "normal_size": [
+        1024,
+        1024
+      ],
+      "rough_size": [
+        1024,
+        1024
+      ],
+      "rect": [
+        2048,
+        0,
+        1024,
+        1024
+      ],
+      "scale": 0.25,
+      "du": 0.5001126269407905,
+      "dv": 0.0001737251877784729
+    },
+    {
+      "slot": 1,
+      "material": "Material_tripo_part_1.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_1_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_1_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_1_roughness.jpg",
+      "size": [
+        512,
+        512
+      ],
+      "normal_size": [
+        512,
+        512
+      ],
+      "rough_size": [
+        512,
+        512
+      ],
+      "rect": [
+        3072,
+        0,
+        512,
+        512
+      ],
+      "scale": 0.125,
+      "du": 0.750327305526298,
+      "dv": -1.656264066696167e-05
+    },
+    {
+      "slot": 3,
+      "material": "Material_tripo_part_3.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_3_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_3_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_3_roughness.jpg",
+      "size": [
+        512,
+        512
+      ],
+      "normal_size": [
+        512,
+        512
+      ],
+      "rough_size": [
+        512,
+        512
+      ],
+      "rect": [
+        3584,
+        0,
+        512,
+        512
+      ],
+      "scale": 0.125,
+      "du": 0.8749909326434135,
+      "dv": 0.00029668211936950684
+    },
+    {
+      "slot": 2,
+      "material": "Material_tripo_part_2.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_2_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_2_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_2_roughness.jpg",
+      "size": [
+        256,
+        256
+      ],
+      "normal_size": [
+        256,
+        256
+      ],
+      "rough_size": [
+        256,
+        256
+      ],
+      "rect": [
+        0,
+        2048,
+        256,
+        256
+      ],
+      "scale": 0.0625,
+      "du": 0.00015605807857355103,
+      "dv": 0.5002516615058994
+    },
+    {
+      "slot": 4,
+      "material": "Material_tripo_part_4.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_4_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_4_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_4_roughness.jpg",
+      "size": [
+        256,
+        256
+      ],
+      "normal_size": [
+        256,
+        256
+      ],
+      "rough_size": [
+        256,
+        256
+      ],
+      "rect": [
+        256,
+        2048,
+        256,
+        256
+      ],
+      "scale": 0.0625,
+      "du": 0.06225050037028268,
+      "dv": 0.5001402416964993
+    },
+    {
+      "slot": 5,
+      "material": "Material_tripo_part_5.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_5_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_5_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_5_roughness.jpg",
+      "size": [
+        256,
+        256
+      ],
+      "normal_size": [
+        256,
+        256
+      ],
+      "rough_size": [
+        256,
+        256
+      ],
+      "rect": [
+        512,
+        2048,
+        256,
+        256
+      ],
+      "scale": 0.0625,
+      "du": 0.12507106046541594,
+      "dv": 0.5000194929743884
+    },
+    {
+      "slot": 6,
+      "material": "Material_tripo_part_6.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_6_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_6_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_6_roughness.jpg",
+      "size": [
+        256,
+        256
+      ],
+      "normal_size": [
+        256,
+        256
+      ],
+      "rough_size": [
+        256,
+        256
+      ],
+      "rect": [
+        768,
+        2048,
+        256,
+        256
+      ],
+      "scale": 0.0625,
+      "du": 0.18712777047767304,
+      "dv": 0.49993742088554427
+    },
+    {
+      "slot": 7,
+      "material": "Material_tripo_part_7.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_7_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_7_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_7_roughness.jpg",
+      "size": [
+        256,
+        256
+      ],
+      "normal_size": [
+        256,
+        256
+      ],
+      "rough_size": [
+        256,
+        256
+      ],
+      "rect": [
+        1024,
+        2048,
+        256,
+        256
+      ],
+      "scale": 0.0625,
+      "du": 0.25018397349049337,
+      "dv": 0.5000369618355762
+    },
+    {
+      "slot": 8,
+      "material": "Material_tripo_part_8.001",
+      "base": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_8_basecolor.jpg",
+      "normal": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_8_normal.jpg",
+      "rough": "C:\\Fish\\Saved\\AssetReview\\CarpTripo\\tripo_convert_576ae9e0-2cd3-4254-bd01-09ce607fa46d.fbm\\carp_fish_3d_model_tripo_part_8_roughness.jpg",
+      "size": [
+        128,
+        128
+      ],
+      "normal_size": [
+        128,
+        128
+      ],
+      "rough_size": [
+        128,
+        128
+      ],
+      "rect": [
+        1280,
+        2048,
+        128,
+        128
+      ],
+      "scale": 0.03125,
+      "du": 0.3132315936309169,
+      "dv": 0.4999910038386588
+    }
+  ]
+}

@@ -88,6 +88,7 @@ void ALakeLife::BeginPlay()
     if (HasAuthority() && FParse::Param(FCommandLine::Get(), TEXT("LifePreview"))) RunPreview();
     if (HasAuthority() && FParse::Param(FCommandLine::Get(), TEXT("FishPreview"))) RunFishPreview();
     if (HasAuthority() && FParse::Param(FCommandLine::Get(), TEXT("WaterPreview"))) RunWaterPreview();
+    if (HasAuthority() && FParse::Param(FCommandLine::Get(), TEXT("CarpPreview"))) RunCarpPreview();
 #endif
 }
 
@@ -116,7 +117,9 @@ void ALakeLife::Tick(float DeltaSeconds)
     {
         // (-FishPreview films the swimming from a few metres under water: there the murk stays off.)
         static const bool bClearWater = FParse::Param(FCommandLine::Get(), TEXT("FishPreview"))
-            || FParse::Param(FCommandLine::Get(), TEXT("BottomPreview")) || FParse::Param(FCommandLine::Get(), TEXT("ClearWater"));
+            || FParse::Param(FCommandLine::Get(), TEXT("BottomPreview"))
+            || FParse::Param(FCommandLine::Get(), TEXT("CarpPreview"))
+            || FParse::Param(FCommandLine::Get(), TEXT("ClearWater"));
         const FVector Eye = ViewLocation();
         const float Depth = LakeFish::SurfaceZ - Eye.Z;
         const float Shore = LakeMap::ShoreDistance(Eye.X, Eye.Y);
@@ -2437,6 +2440,103 @@ void ALakeLife::RunFishPreview()
 }
 
 // --- water preview ---------------------------------------------------------------------------
+
+void ALakeLife::RunCarpPreview()
+{
+#if !UE_BUILD_SHIPPING
+    // -CarpPreview: the crucian model at the lengths the pond actually has. Six fish from a young
+    // 0.12 kg one to a 2.4 kg slab, side by side under the surface in clear water, one frame.
+    struct FState
+    {
+        TWeakObjectPtr<ACameraActor> Camera;
+        TArray<TPair<TWeakObjectPtr<ALakeFish>, FVector>> Held;
+    };
+    TSharedRef<FState> St = MakeShared<FState>();
+    FVector2D Facing;
+    const FVector2D Start = LakeMap::StartSpot(&Facing);
+    const FVector2D Right(-Facing.Y, Facing.X);
+    FVector2D Show = Start + Facing * 900;
+    for (float Out = 300; Out < 4000; Out += 50)
+    {
+        const FVector2D P = Start + Facing * Out;
+        if (LakeMap::IsWater(P.X, P.Y) && LakeMap::Depth(P.X, P.Y) > 220 && LakeMap::ShoreDistance(P.X, P.Y) > 350) { Show = P; break; }
+    }
+    auto At = [this](float Seconds, TFunction<void()> Do)
+    {
+        FTimerHandle Handle;
+        GetWorldTimerManager().SetTimer(Handle, [Do] { Do(); }, Seconds, false);
+    };
+    auto Look = [this, St](const FVector& From, const FVector& Target, float Fov)
+    {
+        ACameraActor* Cam = St->Camera.Get();
+        if (!Cam)
+        {
+            Cam = GetWorld()->SpawnActor<ACameraActor>(From, (Target - From).Rotation());
+            St->Camera = Cam;
+            if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+            {
+                PC->SetViewTarget(Cam);
+                if (PC->MyHUD) PC->MyHUD->bShowHUD = false;
+            }
+        }
+        Cam->GetCameraComponent()->SetFieldOfView(Fov);
+        Cam->SetActorLocationAndRotation(From, (Target - From).Rotation());
+    };
+    // Clear midday, so the model reads in the frame and the shot does not depend on the start time.
+    At(1, [this]
+    {
+        if (ALakeWeather* W = ALakeWeather::Get(GetWorld()))
+        {
+            FLakeWeatherState State;
+            State.Cloud = 0.45f; State.Fog = 0; State.Rain = 0; State.Wind = 0.05f; State.WindYaw = 40;
+            W->SetWeather(State, 1);
+            W->SetHours(10.5f);
+        }
+    });
+    At(2, [this, St, Show, Right]
+    {
+        const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Right.Y, Right.X));
+        const float Weights[] = { 0.12f, 0.3f, 0.6f, 1.1f, 1.8f, 2.4f };
+        FString Lengths;
+        for (int32 I = 0; I < 6; ++I)
+        {
+            const FVector P(Show + Right * ((I - 2.5f) * 65.0f), LakeFish::SurfaceZ - 120.0f);
+            if (ALakeFish* Fish = GetWorld()->SpawnActor<ALakeFish>(P, FRotator(0, Yaw, 0)))
+            {
+                Fish->Setup(EFishSpecies::Crucian, Weights[I], P, -1);
+                St->Held.Add({ Fish, P });
+            }
+            Lengths += FString::Printf(TEXT("%s%.0f"), I ? TEXT("/") : TEXT(""), LakeFish::LengthCm(EFishSpecies::Crucian, Weights[I]));
+        }
+        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_CARP_PREVIEW six crucians 0.12..2.4 kg, lengths %s cm, water %.0f cm"), *Lengths, LakeMap::Depth(Show.X, Show.Y));
+    });
+    // Keep them hanging where they were put (only the tail moves).
+    FTimerHandle HoldTimer;
+    GetWorldTimerManager().SetTimer(HoldTimer, [St]
+    {
+        for (const TPair<TWeakObjectPtr<ALakeFish>, FVector>& H : St->Held)
+            if (ALakeFish* Fish = H.Key.Get())
+            {
+                Fish->SetActorLocation(H.Value);
+                Fish->Vel = FVector::ZeroVector;
+                Fish->Effort = 0.15f;
+            }
+    }, 0.02f, true);
+    const FVector Mid(Show, LakeFish::SurfaceZ - 120.0f);
+    At(4, [Look, Mid, Facing]
+    {
+        FVector Eye = Mid - FVector(Facing, 0) * 340;
+        Eye.Z = FMath::Clamp(LakeFish::SurfaceZ - 100.0f, ALakeFish::BottomZ(Eye.X, Eye.Y) + 10, LakeFish::SurfaceZ - 8.0f);
+        Look(Eye, Mid, 60);
+    });
+    At(7, []
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Carp_Sizes.png"), false, false);
+        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_CARP_PREVIEW shot Carp_Sizes.png"));
+    });
+    At(9, [] { FPlatformMisc::RequestExit(false); });
+#endif
+}
 
 void ALakeLife::RunWaterPreview()
 {

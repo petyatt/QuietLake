@@ -72,8 +72,17 @@ Tools/TestNetwork.ps1                # сервер и два клиента
 
 ## Последние проверки
 
-Полная история — [docs/CHECKS.md](docs/CHECKS.md) (143 записи с 25 октября 2026). Новые проверки
+Полная история — [docs/CHECKS.md](docs/CHECKS.md) (144 записи с 25 октября 2026). Новые проверки
 добавляйте туда, а здесь держите последние.
+
+## Проверено 8 декабря 2026 — новый карась: атлас, текстуры и разные размеры
+
+- По просьбе пользователя («добавь этого карася в водоем, сделай его разных размеров») вид `crucian` переведён на купленную модель карпа Tripo (10 частей, 494 726 треугольников, длина 100 см) вместо прежней Meshy-модели.
+- Модель: `Tools/PrepareCarpFish.py` (Blender) джойнит части, переносит нос в начало и кладёт тело по +X, пересчитывает рот, пакует UV всех частей в атлас 4096 (`Tools/GeneratedFish/Meshy/CrucianAtlasPlan.json`) и облегчает до трёх LOD — 12 500 / 2 999 / 600 треугольников; текстуры частей (10 наборов basecolor/normal/roughness) копируются в атлас по UV пиксель в пиксель (`Tools/BuildCarpAtlas.py`): перезапекание теряло чешуйные нормали и давало дыры, а копирование при равномерном масштабе UV сохраняет tangent-базис. Проверка — `Tools/CheckCarpAtlas.py` (`Saved/CarpAtlas_side.png`, `Saved/CarpAtlas_head.png`).
+- Импорт: `ImportMeshyLODs.py` в полном редакторе 5.9, `TEXTURED_FISH Crucian extent=(50.0, 11.7, 28.0) origin=(50.0, 0.0, 0.0)` — длина 100 см, одна секция материала (`MESHY_LOD Crucian 0 vertices=12441 sections=1`), LOD1 4432, LOD2 1159. Старый ассет удалён заранее, иначе реимпорт сохранял 10 секций. Плавники размечены `Tools/MarkFishFins.py`, позвоночник добавлен `Tools/AddFishSpine.py` в полном редакторе (в commandlet с `-NullRHI` падает: `MaterialEditingLibrary … no renderer`).
+- Паспорт: `meshLength` 100.0 (было 33.60962), `mouthPoint` (0.016684, -0.0012, -0.019733), `mouthRadius` 0.02. В игре под водой видны чешуя, нормали и плавники (`Saved/Fin_crucian.png`, `Saved/Mouth_crucian.png`).
+- Разные размеры: новое превью `-CarpPreview` (`LakeLife.cpp`) ставит шесть карасей 0.12/0.3/0.6/1.1/1.8/2.4 кг в ряд и снимает `Saved/Carp_Sizes.png` при свете 10,5 ч: длины 17/23/28/35/41/45 см, лог `QUIET_LAKE_CARP_PREVIEW six crucians 0.12..2.4 kg, lengths 17/23/28/35/41/45 cm, water 221 cm`.
+- Сборка UE 5.9 успешна, **41 из 41 теста** (`Saved/Logs/Tests_carp.log`, `TEST COMPLETE EXIT CODE 0`). В живой игре на крючке и по сети новый карась не проверялся.
 
 ## Проверено 8 декабря 2026 — утки: семьи с утятами, текстуры и испуг
 
