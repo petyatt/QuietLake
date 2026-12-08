@@ -15,6 +15,7 @@
 #include "WaterBodyRiverActor.h"
 #include "WaterSubsystem.h"
 #include "LakeBirds.h"
+#include "LakeDucks.h"
 #include "LakeRod.h"
 #include "Async/ParallelFor.h"
 #include "ProceduralMeshComponent.h"
@@ -1006,6 +1007,23 @@ void ALakeEnvironment::BeginPlay()
             Eye = FVector(Start + StartFacing * 5500 + Side * 3500, LakeMap::SurfaceZ + 2600);
             View = FRotator(0, YawOf(StartFacing), 0);
         }
+        else if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase))
+        {
+            // The ducks paddle near the camp: stand on the shore side and look across their circle.
+            TArray<LakeDucks::FLane> DuckLanes;
+            LakeDucks::Lanes(GetWorld(), DuckLanes);
+            const FVector2D Centre = DuckLanes.Num() > 0 ? DuckLanes[0].Centre
+                : LakeMap::Landing().Location - LakeMap::Landing().Outward * 2600.0f;
+            // Where the lead duck will be when the shot is taken (the first shot comes at 8 s).
+            const LakeDucks::FLane& First = DuckLanes.Num() > 0 ? DuckLanes[0] : LakeDucks::FLane();
+            const float Len = DuckLanes.Num() > 0 ? First.Radius : 700.0f;
+            const float A = DuckLanes.Num() > 0 ? First.Phase + 8.0f * First.Speed : 0.5f;
+            const FVector2D Where = Centre + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Len;
+            const FVector2D Radial = (Where - Centre).GetSafeNormal();
+            const FVector2D LookSide(-Radial.Y, Radial.X);
+            Eye = FVector(Where - Radial * 175 + LookSide * 235, LakeMap::SurfaceZ + 52);
+            View = (FVector(Where + LookSide * 25, LakeMap::SurfaceZ + 2) - Eye).Rotation();
+        }
         else if (SceneView.StartsWith(TEXT("StreamMouth")))
         {
             int32 Index = INDEX_NONE;
@@ -1107,6 +1125,8 @@ void ALakeEnvironment::BeginPlay()
                 FLakeWeatherState Clear;
                 Clear.Cloud = 0.3f; Clear.Fog = 0; Clear.Rain = 0; Clear.Wind = 0.1f; Clear.WindYaw = 40;
                 Weather->SetWeatherNow(Clear); Weather->SetHours(9.5f);
+                // The drake's green head and chestnut breast read in the afternoon sun, not against it.
+                if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase)) Weather->SetHours(15.0f);
                 if (SceneView.Equals(TEXT("Mist"), ESearchCase::IgnoreCase)
                     || SceneView.Equals(TEXT("MistWind"), ESearchCase::IgnoreCase))
                 {
@@ -1299,6 +1319,13 @@ void ALakeEnvironment::BeginPlay()
     if (GetNetMode() != NM_DedicatedServer)
     {
         GetWorld()->SpawnActor<ALakeBirds>();
+        ALakeDucks* Ducks = GetWorld()->SpawnActor<ALakeDucks>();
+        if (Ducks && SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase))
+        {
+            // Let the first shots show the family paddling, then startle it so the last ones catch it bolting.
+            FTimerHandle DuckFright;
+            GetWorldTimerManager().SetTimer(DuckFright, [Ducks] { Ducks->FrightenFromShore(); }, 12.0f, false);
+        }
     }
     // The fish are stocked by Live Fish (ALakeLife::StockPond).
     // Diagnostic for the network test: how many fish this machine sees after replication settles.
