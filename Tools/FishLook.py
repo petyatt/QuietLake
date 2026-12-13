@@ -61,7 +61,7 @@ def has_look(mat):
 
 
 def colour_code(mat):
-    if mat.get_name() not in ('M_Meshy_Pike', 'M_Meshy_Perch', 'M_Meshy_Crucian'):
+    if mat.get_name() not in ('M_Meshy_Pike', 'M_Meshy_Perch', 'M_LakePerch', 'M_LakeRoach', 'M_LakeFry', 'M_Meshy_Crucian'):
         return COLOUR
     return """
 float depthM = max(-25.0 - P.z, 0.0) * 0.01;

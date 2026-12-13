@@ -1,5 +1,43 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "LakeTestCommon.h"
+#include "Components/InstancedStaticMeshComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeFryVisualTest, "QuietLake.Fishing.FryVisuals", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeFryVisualTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ALakeLife* Life = World->SpawnActor<ALakeLife>();
+    FFryShoal& Shoal = Life->Fry.AddDefaulted_GetRef();
+    Shoal.Location = FVector(LakeMap::Centre, LakeFish::SurfaceZ - 9);
+    for (int32 N : {40, 37, 25, 0, 39, 40})
+    {
+        Shoal.Count = N;
+        Shoal.ScatteredAt = Life->ServerTime() - .35f;
+        Life->UpdateFryVisuals(1.f/60);
+        auto* Swarm = Life->FrySwarms[0].Get();
+        if (!TestNotNull(TEXT("Visible school"), Swarm)) break;
+        TestEqual(TEXT("Draw the replicated population"), Swarm->GetInstanceCount(), N);
+        UStaticMesh* Mesh = Swarm->GetStaticMesh();
+        TestTrue(TEXT("Silver fry, four LODs"), Mesh && Mesh->GetNumLODs()==4 &&
+            Mesh->GetPathName()==TEXT("/Game/Fish/Fry/SM_LakeFry.SM_LakeFry"));
+        double Min = 10, Max = 0;
+        for (int32 I=0; I<N; ++I)
+        {
+            FTransform T;
+            TestTrue(TEXT("Valid transform"), Swarm->GetInstanceTransform(I,T,true) && T.IsValid());
+            TestTrue(TEXT("Below surface during scatter"), T.GetLocation().Z <= LakeFish::SurfaceZ-1.9);
+            const double Cm = 30*T.GetScale3D().X;
+            Min=FMath::Min(Min,Cm);
+            Max=FMath::Max(Max,Cm);
+        }
+        if (N) TestTrue(TEXT("Distinct fry around six centimetres"), Min>=4.49 && Max<=7.51 && Max-Min>1);
+    }
+    Life->Fry.Reset();
+    Life->UpdateFryVisuals(1.f/60);
+    TestTrue(TEXT("Empty pond releases shoal visuals"), Life->FrySwarms.IsEmpty());
+    World->DestroyWorld(false);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeFishBehaviourTest, "QuietLake.Fishing.FishBehaviour", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLakeFishBehaviourTest::RunTest(const FString& Parameters)
@@ -522,7 +560,33 @@ bool FLakeStockingTest::RunTest(const FString& Parameters)
         PlainLife->StockPond();
         int32 Want = 0, Got = 0;
         for (int32 Sp = 0; Sp < LakeFish::NumSpecies(); ++Sp) Want += LakeFish::Info((EFishSpecies)Sp).Stock.Count;
-        for (TActorIterator<ALakeFish> It(Plain); It; ++It) ++Got;
+        int32 PerchBands[5] = {};
+        int32 Roach = 0;
+        bool bNewRoach = true;
+        bool bNewPerch = true;
+        for (TActorIterator<ALakeFish> It(Plain); It; ++It)
+        {
+            ++Got;
+            if (It->Species == EFishSpecies::Roach)
+            {
+                ++Roach;
+                UStaticMesh* FishMesh = It->TestBody()->GetStaticMesh();
+                bNewRoach &= FishMesh && FishMesh->GetPathName() == TEXT("/Game/Fish/Roach/SM_LakeRoach.SM_LakeRoach")
+                    && FishMesh->GetNumLODs() == 4 && It->WeightKg >= .05f && It->WeightKg <= .8f;
+            }
+            if (It->Species != EFishSpecies::Perch) continue;
+            const float Kg = It->WeightKg;
+            ++PerchBands[Kg < .1f ? 0 : Kg < .25f ? 1 : Kg < .5f ? 2 : Kg < 1.f ? 3 : 4];
+            UStaticMesh* Mesh = It->TestBody()->GetStaticMesh();
+            bNewPerch &= Mesh && Mesh->GetPathName() == TEXT("/Game/Fish/PerchV5/SM_LakePerch.SM_LakePerch")
+                && Mesh->GetNumLODs() == 4 && Kg >= .03f && Kg <= 2.f;
+        }
+        TestEqual(TEXT("Roach population"), Roach, 250);
+        TestTrue(TEXT("All lake roach use the new model at all four detail levels"), bNewRoach);
+        TestTrue(TEXT("All lake perch use the new model at all four detail levels"), bNewPerch);
+        const int32 Expected[] = {80, 60, 36, 18, 6};
+        for (int32 I = 0; I < 5; ++I)
+            TestEqual(FString::Printf(TEXT("Perch in size band %d"), I + 1), PerchBands[I], Expected[I]);
         AddInfo(FString::Printf(TEXT("Stocked from the passports: %d fish of %d, %d fry shoals"), Got, Want, PlainLife->FryShoals().Num()));
         TestTrue(TEXT("The passports' counts are stocked"), Got <= Want && Got >= Want * 9 / 10);
         if (Want == 0) TestTrue(TEXT("No fry in an empty pond"), PlainLife->FryShoals().IsEmpty());

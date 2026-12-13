@@ -35,7 +35,7 @@ namespace
     constexpr float GridCell = 400;
     constexpr int32 RingPool = 96;
     constexpr int32 SprayPool = 48;          // three crossed planes per splash
-    constexpr int32 FryPerSwarm = 30;
+    constexpr int32 FryPerSwarm = 40;
     constexpr float FryDepth = 9;            // cm under the surface
     constexpr float NearPlayer = 6000;       // full detail within 60 m of a player
     FIntPoint CellOf(const FVector& P) { return FIntPoint(FMath::FloorToInt(P.X / GridCell), FMath::FloorToInt(P.Y / GridCell)); }
@@ -714,7 +714,16 @@ void ALakeLife::StockPond(int32 Seed)
             if (DrawStockPlace(Species, {}, {}, 0, 0, Home)) SpawnStocked(Species, Jitter(Home), FVector::ZeroVector, -1, 2500);
         }
     // 3. The species with schools or loose groups by size, at their own spots (stock.spots).
-    for (const EFishSpecies Species : Grouped) Resident[(int32)Species] += StockInGroups(Species, StockCount(Species), NextSchool, Plan);
+    // Let the stocked schools form up for one interval before testing for
+    // encounters. At time zero they all have the same initial goal.
+    NextSchoolCheck = Time + 3.f;
+    for (const EFishSpecies Species : Grouped)
+    {
+        // Splitting a perch school must not reroll other species' territories.
+        const uint32 SpeciesSeed = HashCombineFast(uint32(Seed), GetTypeHash(LakeFish::Info(Species).Id));
+        TGuardValue<FRandomStream> LocalStream(StockRandom, FRandomStream(int32(SpeciesSeed)));
+        Resident[(int32)Species] += StockInGroups(Species, StockCount(Species), NextSchool, Plan);
+    }
     FString Residents;
     for (int32 Sp = 0; Sp < Kinds; ++Sp) Residents += FString::Printf(TEXT("%s%s %d"), Sp ? TEXT(", ") : TEXT(""), SpeciesNoun((EFishSpecies)Sp), Resident[Sp]);
     // Fry shoals are the young of the pond's fish: none while it is empty.
@@ -1497,7 +1506,7 @@ void ALakeLife::SpawnFry()
         FFryShoal Shoal;
         Shoal.Location = Spot;
         Shoal.Target = Spot;
-        Shoal.Count = (uint8)Random.RandRange(25, 40);
+        Shoal.Count = (uint8)Random.RandRange(25, FryPerSwarm);
         Shoal.NextWander = Random.FRandRange(0, 20);
         Fry.Add(Shoal);
     }
@@ -1550,7 +1559,7 @@ void ALakeLife::UpdateFry(float DeltaSeconds)
         L.Z = LakeFish::SurfaceZ - FryDepth;
         F.Location = L;
         F.Panic = FMath::Max(0.0f, F.Panic - DeltaSeconds * 0.04f);
-        if (F.Count < 40 && Random.FRand() < DeltaSeconds * 0.04f) ++F.Count;
+        if (F.Count < FryPerSwarm && Random.FRand() < DeltaSeconds * 0.04f) ++F.Count;
     }
 }
 
@@ -1882,9 +1891,9 @@ void ALakeLife::UpdateFryVisuals(float DeltaSeconds)
     const FVector View = ViewLocation();
     const float Now = World->GetTimeSeconds();
     const float ServerNow = ServerTime();
-    static UStaticMesh* FryMesh = nullptr;
-    if (!FryMesh) FryMesh = LoadObject<UStaticMesh>(nullptr, *LakeFish::Info(EFishSpecies::Roach).Mesh);
-    const float MeshLength = LakeFish::Info(EFishSpecies::Roach).MeshLength;
+    constexpr float MeshLength = 30.f; // normalised in PrepareLakePerch.py
+    for (int32 I = Fry.Num(); I < FrySwarms.Num(); ++I)
+        if (FrySwarms[I]) FrySwarms[I]->DestroyComponent();
     SwarmViews.SetNum(Fry.Num());
     FrySwarms.SetNum(Fry.Num());
     TArray<FTransform> Transforms;
@@ -1902,31 +1911,38 @@ void ALakeLife::UpdateFryVisuals(float DeltaSeconds)
         }
         if (!Swarm)
         {
+            if (!FryMesh) FryMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fish/Fry/SM_LakeFry.SM_LakeFry"));
+            if (!ensure(FryMesh)) return;
             Swarm = NewObject<UInstancedStaticMeshComponent>(this);
             Swarm->SetupAttachment(RootComponent);
             Swarm->SetStaticMesh(FryMesh);
+            Swarm->InstancingRandomSeed = 1000 + I;
             Swarm->SetCastShadow(false);
             Swarm->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Swarm->bAffectDistanceFieldLighting = false;
             Swarm->SetMobility(EComponentMobility::Movable);
             Swarm->RegisterComponent();
-            // The fish material wiggles the body: a quick beat, small fry.
-            Swarm->SetCustomPrimitiveDataFloat(0, 26);
-            Swarm->SetCustomPrimitiveDataFloat(1, 0.07f);
-            Swarm->SetCustomPrimitiveDataFloat(2, 0);
             Swarm->SetCustomPrimitiveDataFloat(3, MeshLength);
+            Swarm->SetCustomPrimitiveDataFloat(13, .64f);
+            Swarm->SetCustomPrimitiveDataFloat(14, .55f);
+            Swarm->SetCustomPrimitiveDataFloat(15, 11.f);
             FRandomStream R(1000 + I);
-            V.Offsets.Reset();
+            V.Members.Reset(FryPerSwarm);
             for (int32 K = 0; K < FryPerSwarm; ++K)
             {
                 const float A = R.FRandRange(0, 2 * PI), D = FMath::Sqrt(R.FRand());
-                V.Offsets.Add(FVector(FMath::Cos(A) * D * 95, FMath::Sin(A) * D * 60, R.FRandRange(-8, 8)));
-                Swarm->AddInstance(FTransform::Identity, true);
+                const FVector Offset(FMath::Cos(A) * D * 95, FMath::Sin(A) * D * 60, R.FRandRange(-7, 6));
+                V.Members.Add(FFryMember{Offset, float(R.FRandRange(4.5f, 7.5f)), 0.f});
             }
         }
+        const int32 Count = FMath::Min<int32>(Shoal.Count, FryPerSwarm);
+        for (int32 K = Swarm->GetInstanceCount()-1; K >= Count; --K) Swarm->RemoveInstance(K);
+        for (int32 K = Swarm->GetInstanceCount(); K < Count; ++K) Swarm->AddInstance(FTransform::Identity);
+        if (!Count) continue;
         if (!Swarm->IsVisible()) Swarm->SetVisibility(true);
         // Drift with the replicated shoal; face the way it goes.
-        if (V.Seen < 0) V.Location = Shoal.Location;
+        const bool bFirst = V.Seen < 0;
+        if (bFirst) V.Location = Shoal.Location;
         const FVector Before = V.Location;
         V.Location = FMath::VInterpTo(V.Location, FVector(Shoal.Location), DeltaSeconds, 1.5f);
         const FVector Move = (V.Location - Before) / FMath::Max(DeltaSeconds, 0.001f);
@@ -1935,19 +1951,29 @@ void ALakeLife::UpdateFryVisuals(float DeltaSeconds)
         // Right after an attack the fry burst outwards and slowly gather again.
         const float Age = ServerNow - Shoal.ScatteredAt;
         const float Burst = Age >= 0 && Age < 3 ? FMath::Exp(-Age * 1.6f) : 0.0f;
+        // Travel outwards before regrouping. Do not teleport the outermost fry
+        // on the attack frame or multiply the vertical offset through the surface.
+        const float Spread = FMath::SmoothStep(0.f, .4f, Age) * Burst;
+        const float Effort = FMath::Max(Burst, FMath::Clamp(float(Move.Size2D()) / 75.f, 0.f, 1.f));
+        V.Phase = FMath::Fmod(V.Phase - DeltaSeconds * (15.f + 36.f * Effort), UE_TWO_PI);
+        Swarm->SetCustomPrimitiveDataFloat(1, .036f + .052f * Effort);
+        Swarm->SetCustomPrimitiveDataFloat(2, V.Phase);
         const FQuat Heading = V.Heading.Rotation().Quaternion();
-        const float FryScale = 6.0f / MeshLength;
         Transforms.Reset();
-        for (int32 K = 0; K < FryPerSwarm; ++K)
+        for (int32 K = 0; K < Count; ++K)
         {
-            if (K >= Shoal.Count) { Transforms.Add(FTransform(FQuat::Identity, V.Location, FVector(0.0001f))); continue; }
-            const FVector O = V.Offsets[K];
+            FFryMember& Member = V.Members[K];
+            const FVector O = Member.Offset;
             const FVector Wobble(FMath::Sin(Now * 0.9f + K * 1.7f) * 12, FMath::Cos(Now * 0.7f + K * 2.3f) * 10, FMath::Sin(Now * 1.3f + K) * 3);
-            const FVector Local = (O + Wobble) * (1 + 2.5f * Burst);
+            FVector Local = O + Wobble + O.GetSafeNormal2D() * (55.f * Spread);
+            Local.Z = FMath::Min(Local.Z, double(FryDepth - 2.f)) - Spread * 5;
             const FVector P = V.Location + Heading.RotateVector(Local);
             float Yaw = V.Heading.Rotation().Yaw + FMath::Sin(Now * 1.1f + K * 2.0f) * 25;
-            if (Burst > 0.2f) Yaw = FMath::RadiansToDegrees(FMath::Atan2(P.Y - V.Location.Y, P.X - V.Location.X));
-            Transforms.Add(FTransform(FRotator(0, Yaw + 180, 0), P, FVector(FryScale)));
+            if (Age >= 0 && Age < .4f) Yaw = FMath::RadiansToDegrees(FMath::Atan2(P.Y - V.Location.Y, P.X - V.Location.X));
+            Member.Yaw = bFirst ? Yaw : FMath::FixedTurn(Member.Yaw, Yaw, DeltaSeconds * (270.f + 640.f * Burst));
+            const FRotator Facing(0, Member.Yaw, 0);
+            const FVector Snout = P + Facing.Vector() * (.4f * Member.Length);
+            Transforms.Add(FTransform(FRotator(0, Member.Yaw + 180, 0), Snout, FVector(Member.Length / MeshLength)));
         }
         Swarm->BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
         // Fry sip at the surface all the time: tiny dimples show where a shoal is.
@@ -2151,6 +2177,79 @@ void ALakeLife::RunFishPreview()
         Cam->GetCameraComponent()->SetFieldOfView(Fov);
         Cam->SetActorLocationAndRotation(From, (Target - From).Rotation());
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("FryPreview")))
+    {
+        // Film one replicated shoal with the live instanced material, including a scatter.
+        const FVector Mid(Show, LakeFish::SurfaceZ-FryDepth);
+        if (Fry.Num())
+        {
+            Fry[0].Location = Mid;
+            Fry[0].Target = Mid;
+            Fry[0].NextWander = Fry[0].NextLook = Time + 30;
+            Fry[0].Count = FryPerSwarm;
+        }
+        At(1, [Place, Mid] { Place(Mid+FVector(0,-172,5), Mid, 62); });
+        At(5, [Shot] { Shot(TEXT("FrySchool.png")); });
+        At(5.2f, [this] { if (Fry.Num()) Fry[0].ScatteredAt = ServerTime(); });
+        At(5.6f, [Shot] { Shot(TEXT("FryScatter.png")); });
+        FTimerHandle Follow;
+        GetWorldTimerManager().SetTimer(Follow, [this, Place]
+        {
+            if (FrySwarms.IsEmpty() || !FrySwarms[0]) return;
+            FTransform T;
+            if (!FrySwarms[0]->GetInstanceTransform(0,T,true)) return;
+            const FVector Centre = T.TransformPosition(FVector(15,0,0));
+            Place(Centre+T.GetUnitAxis(EAxis::Y)*10+FVector(0,0,1.8), Centre, 51);
+        }, .01f, true, 7.f);
+        At(10, [Shot] { Shot(TEXT("FryDetail.png")); });
+        At(11, [this] { if (auto* PC=GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("quit")); });
+        return;
+    }
+    const bool bRoachSizes = FParse::Param(FCommandLine::Get(), TEXT("RoachSizes"));
+    if (bRoachSizes || FParse::Param(FCommandLine::Get(), TEXT("PerchSizes")))
+    {
+        // -FishPreview -PerchSizes or -RoachSizes. One stocked fish per band, at the
+        // same distance from the camera for a direct comparison.
+        const FVector Mid(Show, LakeFish::SurfaceZ - 68);
+        const FVector View(Facing, 0), Across(Right, 0);
+        const EFishSpecies Kind = bRoachSizes ? EFishSpecies::Roach : EFishSpecies::Perch;
+        const float PerchKg[] = {.06f, .17f, .36f, .75f, 1.55f};
+        const float RoachKg[] = {.065f, .145f, .275f, .42f, .72f};
+        const float* Target = bRoachSizes ? RoachKg : PerchKg;
+        const FVector2D Offset[] = {{-34, 12}, {-9, 12}, {24, 12}, {-25, -11}, {23, -11}};
+        for (int32 I = 0; I < 5; ++I)
+        {
+            ALakeFish* Pick = nullptr;
+            for (TActorIterator<ALakeFish> It(GetWorld()); It; ++It)
+                if (It->Species == Kind && (!Pick || FMath::Abs(It->WeightKg - Target[I]) < FMath::Abs(Pick->WeightKg - Target[I])))
+                    Pick = *It;
+            if (!Pick) break;
+            St->Lineup.Add(Pick);
+            const FVector P = Mid + Across * Offset[I].X + FVector::UpVector * Offset[I].Y;
+            UE_LOG(LogTemp, Display, TEXT("%s_VIEW %.3f kg %.1f cm"), bRoachSizes ? TEXT("ROACH") : TEXT("PERCH"), Pick->WeightKg, LakeFish::LengthCm(Pick->Species, Pick->WeightKg));
+            FTimerHandle Hold;
+            GetWorldTimerManager().SetTimer(Hold, [Fish = TWeakObjectPtr<ALakeFish>(Pick), P, Across]
+            {
+                if (Fish.IsValid()) Fish->SetActorLocationAndRotation(P, (-Across).Rotation());
+            }, .01f, true);
+        }
+        // Keep passing schools out of the comparison shots only.
+        for (TActorIterator<ALakeFish> It(GetWorld()); It; ++It)
+            if (!St->Lineup.Contains(*It)) It->SetActorHiddenInGame(true);
+        At(1, [Place, Mid, View] { Place(Mid - View * 121 + FVector::UpVector * 35, Mid, 49); });
+        At(6, [Shot, bRoachSizes] { Shot(bRoachSizes ? TEXT("RoachSizes.png") : TEXT("PerchSizes.png")); });
+        At(7, [Place, St, View, Across, bRoachSizes]
+        {
+            if (St->Lineup.Num() == 5 && St->Lineup.Last().IsValid())
+            {
+                const FVector P = St->Lineup.Last()->GetActorLocation() + Across * 5;
+                Place(P - View * (bRoachSizes ? 50 : 60) - Across * 10 + FVector::UpVector * 17, P, 49);
+            }
+        });
+        At(10, [Shot, bRoachSizes] { Shot(bRoachSizes ? TEXT("RoachDetail.png") : TEXT("PerchDetail.png")); });
+        At(11, [this] { if (auto* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("quit")); });
+        return;
+    }
     auto Centroid = [](const TArray<TWeakObjectPtr<ALakeFish>>& Fish, FVector& OutVel)
     {
         FVector C = FVector::ZeroVector;

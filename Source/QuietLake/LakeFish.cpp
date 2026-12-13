@@ -219,6 +219,14 @@ bool LakeFish::SchoolsTogether(EFishSpecies A, EFishSpecies B)
 float LakeFish::Size01(EFishSpecies Species, float WeightKg)
 {
     const FFishSpeciesInfo& S = Info(Species);
+    // The rare 2 kg perch stretch the weight range. Use physical length for
+    // maturity so an 800 g fish still hunts and moves like an adult.
+    if (Species == EFishSpecies::Perch)
+    {
+        const float Small = LengthCm(Species, S.MinWeight);
+        const float Large = LengthCm(Species, S.MaxWeight);
+        return FMath::Clamp((LengthCm(Species, WeightKg) - Small) / FMath::Max(0.01f, Large - Small), 0.f, 1.f);
+    }
     return FMath::Clamp((WeightKg - S.MinWeight) / FMath::Max(0.01f, S.MaxWeight - S.MinWeight), 0.0f, 1.0f);
 }
 float LakeFish::Girth(EFishSpecies Species, float WeightKg)
@@ -700,6 +708,7 @@ void ALakeFish::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(ALakeFish, NetFeedOn);
     DOREPLIFETIME(ALakeFish, bLifted);
     DOREPLIFETIME(ALakeFish, bNetHooked);
+    DOREPLIFETIME(ALakeFish, bNetTakingBait);
 }
 
 void ALakeFish::Setup(EFishSpecies InSpecies, float InWeight, FVector Home, int32 InSchool, int32 Seed)
@@ -2477,6 +2486,7 @@ void ALakeFish::OnRep_NetLocation()
 void ALakeFish::UpdateVisual(float DeltaSeconds)
 {
     const FFishSpeciesInfo& S = LakeFish::Info(Species);
+    const bool bHasJaw = Species == EFishSpecies::Perch || Species == EFishSpecies::Roach;
     if (!Body->GetStaticMesh())
     {
         Body->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, S.Mesh));
@@ -2491,7 +2501,14 @@ void ALakeFish::UpdateVisual(float DeltaSeconds)
     const FVector Scale(Len / S.MeshLength);
     if (!GetActorScale3D().Equals(Scale, 0.001f)) SetActorScale3D(Scale);
     const float Girth = LakeFish::Girth(Species, WeightKg);
-    if (Girth != LastGirth) { LastGirth = Girth; Body->SetRelativeScale3D(FVector(1, Girth, Girth)); }
+    if (Girth != LastGirth)
+    {
+        LastGirth = Girth;
+        Body->SetRelativeScale3D(FVector(1, Girth, Girth));
+        // Stable on clients too. Tone also offsets breathing and fin strokes.
+        if (bHasJaw)
+            Body->SetCustomPrimitiveDataFloat(17, 2.f * FMath::Frac(WeightKg * 414.21356f) - 1.f);
+    }
 
     // The motion as this machine shows it.
     const bool bHanging = bLifted || GFrameCounter - Fight.LastHangFrame < 3;
@@ -2604,6 +2621,19 @@ void ALakeFish::UpdateVisual(float DeltaSeconds)
     {
         static const bool bFinCheck = FParse::Param(FCommandLine::Get(), TEXT("FinDebug"));
         const bool bOnHook = bNetHooked || State == EState::Hooked;
+        if (bHasJaw)
+        {
+            const bool bTake = HasAuthority() ? IsNibbling() || State == EState::Holding : bNetTakingBait;
+            const float Before = ShownGape;
+            ShownGape = FMath::FInterpConstantTo(ShownGape, bTake ? 1.f : 0.f, Dt, bTake ? 7.f : 4.f);
+            if (ShownGape != Before) Body->SetCustomPrimitiveDataFloat(19, ShownGape);
+            const bool bStraining = bHanging || bOnHook;
+            if (bStraining != bShownStraining)
+            {
+                bShownStraining = bStraining;
+                Body->SetCustomPrimitiveDataFloat(18, bStraining ? 1.f : 0.f);
+            }
+        }
         float Paddle, Spread, Rate;
         if (bHanging) { Paddle = 0.05f + 0.95f * FMath::Clamp(Fight.HangEffort * 1.5f, 0.0f, 1.0f); Spread = 1; Rate = FMath::Lerp(2.0f, 16.0f, FMath::Clamp(Fight.HangEffort * 1.5f, 0.0f, 1.0f)); }
         else if (bOnHook) { Paddle = 0.05f + 0.95f * FMath::Clamp(E, 0.0f, 1.0f); Spread = 0.9f; Rate = FMath::Lerp(2.0f, 10.0f, FMath::Clamp(E, 0.0f, 1.0f)); }
@@ -2687,5 +2717,7 @@ void ALakeFish::Tick(float DeltaSeconds)
         }
         else Fight.bSwimming = false;
     }
+    if (HasAuthority() && (Species == EFishSpecies::Perch || Species == EFishSpecies::Roach))
+        bNetTakingBait = IsNibbling() || State == EState::Holding;
     if (GetNetMode() != NM_DedicatedServer) UpdateVisual(DeltaSeconds);
 }

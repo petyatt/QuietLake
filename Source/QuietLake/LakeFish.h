@@ -856,10 +856,13 @@ private:
     UPROPERTY(Replicated) uint8 NetFeedOn = 0;   // EFishFood, for the F3 panel on clients
     UPROPERTY(Replicated) bool bLifted = false;  // out of the water on an angler's line
     UPROPERTY(Replicated) bool bNetHooked = false;  // on a hook: clients bend its body too (Swim)
+    UPROPERTY(Replicated) bool bNetTakingBait = false;  // open the mouth on remote views too
     // On the hook: the fight and the body (FLakeFishFight), on the server and on every machine that shows it.
     FLakeFishFight Fight;
     friend class FLakeFishFight;
     bool bSpineShown = false;   // the material is bent by the swimmer (Custom Primitive Data 5..12)
+    float ShownGape = 0;
+    bool bShownStraining = false;
     float LastFin[4] = { -1, -1, -1, -1 };   // the fins' paddle, spread, rate and check as last given to the material
 
     EState State = EState::Roam;

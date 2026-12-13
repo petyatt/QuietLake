@@ -279,6 +279,7 @@ private:
     UPROPERTY() TObjectPtr<class ALakeRipples> Ripples;   // the live waves near the viewer
     UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Sprays;
     UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> FrySwarms;
+    UPROPERTY() TObjectPtr<class UStaticMesh> FryMesh;
     UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> Jumpers;
     UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> BallMeshes;
     struct FBallView { FVector From = FVector::ZeroVector, To = FVector::ZeroVector; float Start = -100, Flight = 1; };
@@ -297,12 +298,23 @@ private:
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> UnderwaterMaterial;
     struct FJump { float Start = -100, Duration = 0.7f, Height = 40, Length = 100; FVector From; FVector Dir; float Size = 1, FishLength = 20; bool bLanded = true; };
     TArray<FJump> Jumps;
-    struct FSwarmView { FVector Location = FVector::ZeroVector, Heading = FVector(1, 0, 0); float Seen = -1, NextDimple = 0; TArray<FVector> Offsets; };
+    struct FFryMember
+    {
+        FVector Offset;
+        float Length, Yaw;
+    };
+    struct FSwarmView
+    {
+        FVector Location = FVector::ZeroVector, Heading = FVector(1, 0, 0);
+        float Seen = -1, NextDimple = 0, Phase = 0;
+        TArray<FFryMember> Members;
+    };
     TArray<FSwarmView> SwarmViews;
     int32 NextRing = 0, NextSpray = 0;
     TArray<FNote> RecentNotes;
     bool bVisualsReady = false;
     friend class FLakePondLifeTest;
+    friend class FLakeFryVisualTest;
     friend class FLakeInteractionsTest;
     friend class FLakeFoodTest;
     friend class FLakeLearningTest;

@@ -867,7 +867,7 @@ bool FLakeContactPhysicsTest::RunTest(const FString& Parameters)
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
     const FVector Open(LakeMap::Centre, LakeFish::SurfaceZ - 100);
     ALakeCharacter* Angler = World->SpawnActor<ALakeCharacter>(Open - FVector(300, 0, 0), FRotator::ZeroRotator);
-    for (EFishSpecies Sp : { EFishSpecies::Crucian, EFishSpecies::Perch, EFishSpecies::Pike })
+    for (EFishSpecies Sp : { EFishSpecies::Crucian, EFishSpecies::Perch, EFishSpecies::Roach, EFishSpecies::Pike })
     {
         const auto& S = LakeFish::Info(Sp);
         for (float Weight : { S.MinWeight, S.MaxWeight })
