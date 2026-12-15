@@ -5,6 +5,7 @@
 #include "LakeWaves.generated.h"
 
 class UWaterBodyComponent;
+class UPostProcessComponent;
 class UTexture2D;
 
 /**
@@ -67,6 +68,7 @@ private:
     void ApplyRipple(float Speed);
 
     TWeakObjectPtr<UWaterBodyComponent> Lake;
+    TWeakObjectPtr<UPostProcessComponent> ReflectionFilter;
     UPROPERTY() TObjectPtr<UGerstnerWaterWaves> Waves;
     UPROPERTY() TObjectPtr<ULakeWaveGenerator> Generator;
     UPROPERTY() TObjectPtr<UTexture2D> ShoreMask;

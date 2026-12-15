@@ -9,6 +9,8 @@
 #include "WaterBodyComponent.h"
 #include "WaterSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Components/PostProcessComponent.h"
+#include "RenderUtils.h"
 
 namespace
 {
@@ -141,6 +143,20 @@ void ULakeWaves::Setup()
     Waves->RecomputeWaves(false);
     LakeActor->SetWaterWaves(Waves);
     Lake = Body;
+    if (!ReflectionFilter.IsValid() && FApp::CanEverRender())
+    {
+        if (auto* Filter = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Water/M_LakeReflectionFilter.M_LakeReflectionFilter")))
+        {
+            auto* Post = NewObject<UPostProcessComponent>(LakeActor);
+            Post->bUnbound = true;
+            Post->BlendWeight = 0.f;
+            auto* Instance = UMaterialInstanceDynamic::Create(Filter, Post);
+            Instance->SetScalarParameterValue(TEXT("Strength"), 1.f);
+            Post->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Instance));
+            Post->RegisterComponent();
+            ReflectionFilter = Post;
+        }
+    }
     if (!ShoreMask && GetWorld()->GetNetMode() != NM_DedicatedServer) BuildShoreMask();
     Built = -1.0f;
 }
@@ -186,6 +202,9 @@ void ULakeWaves::ApplyRipple(float Speed)
     const float Ripple = ULakeWaveGenerator::Ripple(Speed);
     const float Course = FMath::DegreesToRadians(SmoothYaw);
     Material->SetScalarParameterValue(TEXT("WindRipple"), Ripple);
+    // Follow the settled wave field, so individual gusts don't pulse the filter.
+    if (auto* Post = ReflectionFilter.Get())
+        Post->BlendWeight = IsRayTracingEnabled() ? FMath::SmoothStep(1.2f, 4.f, SmoothWind) : 0.f;
     Material->SetVectorParameterValue(TEXT("GustFlow"), FLinearColor(FMath::Cos(Course), FMath::Sin(Course), GustDrift.X, GustDrift.Y));
     if (ShoreMask)
     {
