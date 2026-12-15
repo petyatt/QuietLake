@@ -938,7 +938,7 @@ void ALakeEnvironment::BeginPlay()
         FVector Eye(Start - StartFacing * 250, Ground(Start - StartFacing * 250) + 170);
         FRotator View(-6, YawOf(StartFacing) + 25, 0);
         // Check reflections from the free camera, across the crests and down onto a light breeze.
-        const bool bWaterView = SceneView == TEXT("WaterClose") || SceneView == TEXT("WaterLine") || SceneView == TEXT("WaterFine");
+        const bool bWaterView = SceneView == TEXT("WaterClose") || SceneView == TEXT("WaterLine") || SceneView == TEXT("WaterFine") || SceneView == TEXT("WaterCamp");
         if (bWaterView)
         {
             Eye = FVector(-4760, -21, LakeMap::SurfaceZ + 61);
@@ -952,6 +952,12 @@ void ALakeEnvironment::BeginPlay()
             {
                 Eye.Z = LakeMap::SurfaceZ + 160;
                 View = FRotator(-28, -120, 0);
+            }
+            if (SceneView == TEXT("WaterCamp"))
+            {
+                // Standing angler, looking obliquely across the wind at the near bank.
+                View = FRotator(-22, -74, 0);
+                Eye = FVector(Start, Ground(Start) + 160) + FRotator(0, View.Yaw, 0).Vector() * 14;
             }
         }
         else if (SceneView.Equals(TEXT("Mist"), ESearchCase::IgnoreCase)
@@ -1153,7 +1159,7 @@ void ALakeEnvironment::BeginPlay()
                     Clear.WindYaw = 60;
                 }
                 Weather->SetWeatherNow(Clear);
-                Weather->SetHours(bWaterView ? 14.78f : 9.5f);
+                Weather->SetHours(SceneView == TEXT("WaterCamp") ? 13.f : (bWaterView ? 14.78f : 9.5f));
                 // The drake's green head and chestnut breast read in the afternoon sun, not against it.
                 if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase)
                     || SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase)) Weather->SetHours(15.0f);
@@ -1190,6 +1196,7 @@ void ALakeEnvironment::BeginPlay()
                 Cam->GetCameraComponent()->SetFieldOfView(SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase) ? 88 : 60);
                 if (SceneView == TEXT("WaterClose")) Cam->GetCameraComponent()->SetFieldOfView(80);
                 if (SceneView == TEXT("WaterFine")) Cam->GetCameraComponent()->SetFieldOfView(48);
+                if (SceneView == TEXT("WaterCamp")) Cam->GetCameraComponent()->SetFieldOfView(90);
                 PC->SetViewTarget(Cam);
             }
         }, 0.2f, false);

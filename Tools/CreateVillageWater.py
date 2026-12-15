@@ -6,7 +6,7 @@ addition at the very end of its attribute chain, where these slopes are added to
   RippleWindow are set at run time by ALakeRipples;
 - the wind's fine ripple: continuous, footprint-filtered slopes in world space. The lake's
   instance turns off the stock panning normals (TuneVillageWater.py). ULakeWaves drives WindRipple
-  (0 a mirror .. 1 a fresh wind). Seconds drives each ripple's own phase. GustFlow carries
+  (0 a mirror .. 1 a fresh wind). Seconds drives local wave packets. GustFlow carries
   the wind direction and gust travel. WindShoreMask and WindShoreUV locate upwind banks.
 - raindrop impacts in world space, including water outside the interactive height field.
 With the defaults (black texture, zero window, no wind ripple) the water is the engine's. Then
@@ -58,41 +58,52 @@ if (Amount > 0.001)
     slope *= lerp(.62,1.0,exposure);
     float face = smoothstep(-.032,.054,dot(slope,dir));
 
-    // Fixed directions and gravity dispersion in cm/s. Reversing the wind
-    // changes the sign of phase travel only where directional weight is zero.
-    // Each group travels more slowly than the crests that run through it.
-    float2 chop = 0, fine = 0;
-    [unroll] for (int j=0; j<16; ++j)
+    // A short wind crest has a finite span and lifetime. Each cell launches
+    // successive packets with independent bearings, lengths and phases.
+    // Local coordinates keep phase continuous across neighbouring pixels.
+    const float spacing = 96;
+    float2 grid = pos / spacing;
+    float2 base = floor(grid);
+    float2 detail = 0;
+    [unroll] for (int row=-1; row<=1; ++row)
+    [unroll] for (int col=-1; col<=1; ++col)
     {
-        float theta = j*(3.14159265/16) + .041;
-        float2 axis = float2(cos(theta),sin(theta));
-        float along = dot(axis,dir);
-        float w4 = along*along*along*along;
-        float w8 = w4*w4;
-        float footprint = max(abs(dot(axis,dx)),abs(dot(axis,dy)));
-        float x = dot(pos,axis);
-        float time = sign(along)*Seconds;
-        float k = 6.2831853 / (24 + 39*frac(.618034*j+.13));
-        float omega = sqrt(980*k);
-        float group = sin(.197*(k*x-.5*omega*time) + j*4.17);
-        float phase = k*x - omega*time + j*2.17 + .53*group;
-        float midWeight = lerp(w4,w8,fresh) * (.68+.32*group);
-        chop += axis*(cos(phase)*midWeight*(1-smoothstep(.55,2.2,footprint*k)));
-
-        float shortK = 6.2831853 / (9 + 8*frac(.414214*j+.32));
-        float shortPhase = shortK*x - sqrt(980*shortK)*time + j*4.78;
-        float fineWeight = w8*w8*w8 * (.72-.28*group);
-        fine += axis*(cos(shortPhase)*fineWeight*(1-smoothstep(.5,2.0,footprint*shortK)));
+        float2 cell = base + float2(col,row);
+        uint seed = asuint(int(cell.x)) * 1597334677u ^ asuint(int(cell.y)) * 3812015801u ^ 0x6d2b79f5u;
+        seed ^= seed >> 16; seed *= 2246822519u; seed ^= seed >> 13;
+        float rate = .54 + .24*((seed & 255u)/255.0);
+        float cycle = Seconds*rate + ((seed >> 8) & 65535u)/65536.0;
+        uint event = seed + uint(floor(cycle))*747796405u;
+        event ^= event >> 16; event *= 2246822519u; event ^= event >> 13;
+        float4 rnd = float4(event & 255u, (event >> 8) & 255u, (event >> 16) & 255u, event >> 24)/255.0;
+        float age = frac(cycle);
+        float t = (age-.5)/rate;
+        float2 centre = cell + .5 + (rnd.xy-.5)*.28;
+        float2 axis = normalize(dir + float2(-dir.y,dir.x) * (rnd.z-.5)*.92);
+        float k = 6.2831853 / lerp(28,55,rnd.w);
+        // Group velocity is half the phase velocity for deep water (cm/s).
+        float travel = .5*sqrt(980/k)*t;
+        float2 delta = (grid-centre)*spacing;
+        float u = dot(delta,axis) - travel;
+        float v = dot(delta,float2(-axis.y,axis.x));
+        // At most .14 cells of jitter, .45 of travel and .86 of radius.
+        // Both slope and derivative vanish before a cell leaves the 3x3 set.
+        float r2 = (u*u/(.73*.73) + v*v/(.86*.86))/(spacing*spacing);
+        float envelope = 1-smoothstep(.04,1,r2);
+        envelope *= smoothstep(0,.24,age)*(1-smoothstep(.66,1,age));
+        float bend = .34*(rnd.x-.5)*v/spacing;
+        float phase = k*(u-travel+bend*v) + 6.2831853*frac(rnd.y*17.31);
+        float2 normalDir = axis + 2*bend*float2(-axis.y,axis.x);
+        float footprint = max(abs(dot(normalDir,dx)),abs(dot(normalDir,dy)));
+        detail += normalDir * (cos(phase)*envelope*(1-smoothstep(.55,2.2,footprint*k)));
     }
-    // Cap short-wave contrast in high wind. Keep the lee faces clean and
-    // fade detail with distance before it turns into sparkling reflections.
-    float nearDetail = 1-smoothstep(420,1550,distance(P,C));
-    float midStrength = .032*Amount/(1+.95*Amount);
-    float fineStrength = .029*smoothstep(.015,.29,Amount)*lerp(1,.42,fresh);
-    float patches = lerp(.51,1.13,patch) * lerp(1,.26+.74*patch,fresh);
-    float windward = lerp(.65+.35*face, .16+.84*face, fresh);
-    slope += shelter*patches*(midStrength*chop*lerp(.35,1,nearDetail)
-             + fineStrength*windward*fine*nearDetail);
+    // Light air still ripples a nearly flat lake. As the larger physical
+    // waves build up, leave their faces clear, especially on the lee side.
+    float strength = smoothstep(.01,.21,Amount)*lerp(.032,.013,smoothstep(.19,.43,Amount));
+    float patches = lerp(.45,1.08,patch) * lerp(1,.36+.64*patch,fresh);
+    float windward = lerp(1,.24+.76*face,smoothstep(.16,.53,Amount));
+    float fade = 1-smoothstep(620,2450,distance(P,C));
+    slope += detail * (shelter*strength*patches*windward*fade);
 }
 if (RW.z > 0 && RW.w > 0)
 {
