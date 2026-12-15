@@ -347,7 +347,9 @@ void ALakeVillage::Build()
     }
 
     for (const LakeVillageFences::FSpan& Span : LakeVillageFences::Layout())
-        Fence(Span.bStreetSide ? TEXT("Fence") : TEXT("RailFence"), Span.Start, Span.End);
+        if (Span.Homestead == LakeVillageFences::EHomestead::None)
+            Fence(Span.bStreetSide ? TEXT("Fence") : TEXT("RailFence"), Span.Start, Span.End);
+    LakeVillageFences::BuildTimberFences(*this);
 
     // Irregular verge planting stays away from junctions, gates, and the fenced lots.
     TArray<FVector2D> VergePlants;
@@ -481,6 +483,62 @@ void ALakeVillage::RunPreview()
             FScreenshotRequest::RequestScreenshot(Output, false, false);
         }, At + 2.0f, false);
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("TimberFencePreview")))
+    {
+        // The reviewed fence line is quite a way out from the nominal plot fronts.
+        const FVector2D Gates[] = {{10839,16131}, {7953.5,13765}, {-3210.5,13581.5}};
+        for (const auto& Lot : V.Plots)
+        {
+            if (!Lot.IsLogHouse() && !Lot.IsVerandaHouse() && !Lot.IsHipHouse()) continue;
+            const int32 HouseNumber = Lot.IsLogHouse() ? 1 : Lot.IsVerandaHouse() ? 2 : 3;
+            const FVector2D Gate = Gates[HouseNumber-1];
+            const FVector2D Eye = Gate + Lot.Facing*465 + Lot.Across()*335;
+            const FVector2D Close = Gate + Lot.Facing*185 - Lot.Across()*220;
+            const FVector2D Boards = Gate - Lot.Across()*395;
+            const float Time = 6 + 8*(HouseNumber-1);
+            Shot(*FString::Printf(TEXT("Timber_House%02d.png"), HouseNumber), FVector(Eye, Ground(Eye)+176),
+                FVector(Lot.House, Ground(Lot.House)+105), 76, Time);
+            Shot(*FString::Printf(TEXT("Timber_Detail%02d.png"), HouseNumber), FVector(Close, Ground(Close)+134),
+                FVector(Boards, Ground(Boards)+91), 62, Time+4);
+        }
+        FTimerHandle Check;
+        GetWorldTimerManager().SetTimer(Check, [this]
+        {
+            int32 Samples = 0, Missing = 0, Blocked = 0;
+            auto TouchesFence = [this](FVector2D P, double Radius)
+            {
+                TArray<FOverlapResult> Hits;
+                GetWorld()->OverlapMultiByChannel(Hits, FVector(P, Ground(P)+80), FQuat::Identity,
+                    ECC_Pawn, FCollisionShape::MakeCapsule(Radius, 55));
+                return Hits.ContainsByPredicate([](const FOverlapResult& Hit)
+                {
+                    return Hit.bBlockingHit && Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("TimberFence"));
+                });
+            };
+            for (const auto& Span : LakeVillageFences::Layout())
+            {
+                if (Span.Homestead == LakeVillageFences::EHomestead::None) continue;
+                const int32 N = FMath::CeilToInt((Span.End-Span.Start).Size()/40.);
+                for (int32 I = 0; I < N; ++I)
+                {
+                    ++Samples;
+                    if (!TouchesFence(FMath::Lerp(Span.Start,Span.End,(I+.5)/N), 5)) ++Missing;
+                }
+            }
+            for (const auto& Path : LakeMap::Village().Paths)
+                for (int32 I = 1; I < Path.Line.Num(); ++I)
+                {
+                    const FVector2D A = Path.Line[I-1], B = Path.Line[I];
+                    const int32 N = FMath::CeilToInt((B-A).Size()/20.);
+                    for (int32 J = 0; J < N; ++J)
+                        if (TouchesFence(FMath::Lerp(A,B,double(J)/N), 34)) ++Blocked;
+                }
+            UE_LOG(LogTemp, Display, TEXT("TIMBER_FENCE samples %d missing %d paths blocked %d"), Samples, Missing, Blocked);
+        }, 4.f, false);
+        FTimerHandle Exit;
+        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 31.f, false);
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("VillageFencesPreview")))
     {
         const FVector2D Street(4950, 15800), Houses(4950, 19850);
