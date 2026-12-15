@@ -9,6 +9,8 @@
 #include "Engine/SkyLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PostProcessVolume.h"
+#include "HAL/IConsoleManager.h"
+#include "RenderUtils.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -750,6 +752,51 @@ void ALakeWeather::Tick(float DeltaSeconds)
     if (GetNetMode() != NM_DedicatedServer) ApplyToWorld(DeltaSeconds);
 }
 
+void ALakeWeather::EndPlay(const EEndPlayReason::Type Reason)
+{
+    UpdateReflections(false, 0.f);
+    Super::EndPlay(Reason);
+}
+
+void ALakeWeather::UpdateReflections(bool bHardware, float Rain)
+{
+    // Rain haze starts at the drizzle threshold. Switch while it is still
+    // faint, before the fog on off-screen rays washes out the far bank.
+    const bool bSkipFog = bHardware && Rain > DrizzleThreshold;
+    if (bHardware == bTracingReflections && bSkipFog == bSkipRainFog) return;
+
+    auto Override = [](const TCHAR* Name, int32 Value, bool bActive)
+    {
+        static const FName Tag(TEXT("QuietLakeReflections"));
+        if (IConsoleVariable* Option = IConsoleManager::Get().FindConsoleVariable(Name))
+        {
+            if (bActive) Option->Set(Value, ECVF_SetByGameOverride, Tag);
+            else Option->Unset(ECVF_SetByGameOverride, Tag);
+        }
+    };
+    if (bHardware != bTracingReflections)
+    {
+        // Use the same canopy and lighting on either side of the screen edge.
+        Override(TEXT("r.Lumen.Reflections.ScreenTraces"), 0, bHardware);
+        Override(TEXT("r.Lumen.HardwareRayTracing.HitLighting.Skylight"), 1, bHardware);
+        Override(TEXT("r.Water.SingleLayer.Reflection.Denoising"), 1, bHardware);
+        if (IsValid(ExposureVolume))
+        {
+            auto& PP = ExposureVolume->Settings;
+            PP.bOverride_LumenRayLightingMode = bHardware;
+            PP.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLightingForReflections;
+            PP.bOverride_LumenMaxTraceDistance = bHardware;
+            PP.LumenMaxTraceDistance = 33000.f;
+        }
+        bTracingReflections = bHardware;
+    }
+    if (bSkipFog != bSkipRainFog)
+    {
+        Override(TEXT("r.Lumen.HeightFog"), 0, bSkipFog);
+        bSkipRainFog = bSkipFog;
+    }
+}
+
 void ALakeWeather::ApplyToWorld(float DeltaSeconds)
 {
     UWorld* World = GetWorld();
@@ -948,6 +995,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     }
 
     const FLakeWeatherState W = Current();
+    UpdateReflections(IsRayTracingEnabled(), W.Rain);
     const float FogNow = EffectiveFog();
     const float MistVisibility = S(HazeThreshold, FogThreshold, FogNow);
     const float FogVisibility = FMath::Max(MistVisibility, S(DrizzleThreshold, 0.35f, W.Rain));

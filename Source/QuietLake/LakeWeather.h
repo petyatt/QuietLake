@@ -33,6 +33,7 @@ class QUIETLAKE_API ALakeWeather : public AActor
 public:
     ALakeWeather();
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -109,6 +110,9 @@ private:
     float ServerNow() const;
     void PickNextWeather();
     void ApplyToWorld(float DeltaSeconds);
+    void UpdateReflections(bool bHardware, float Rain);
+    bool bTracingReflections = false;
+    bool bSkipRainFog = false;
     /** Before the weather is changed: remember where the clouds are now, so their drift goes on
      *  smoothly from here under the new wind. */
     void MarkChange();
