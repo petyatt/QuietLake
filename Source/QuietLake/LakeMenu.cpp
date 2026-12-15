@@ -47,16 +47,15 @@ namespace
     void ApplyHardwareRayTracing(bool bRequested)
     {
         const bool bEnabled = bRequested && SupportsHardwareRayTracing();
-        auto SetIfChanged = [](const TCHAR* Name, int32 Value)
-        {
-            IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
-            if (Variable && Variable->GetInt() != Value) Variable->Set(Value, ECVF_SetByGameOverride);
-        };
-        SetIfChanged(TEXT("r.RayTracing.Enable"), bEnabled ? 1 : 0);
-        // Off uses the project's screen-space water reflections. On lets Lumen trace the scene.
-        SetIfChanged(TEXT("r.Water.SingleLayer.Reflection"), bEnabled ? 1 : 3);
+        IConsoleVariable* RayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable"));
+        if (RayTracing && RayTracing->GetBool() != bEnabled)
+            RayTracing->Set(bEnabled ? 1 : 0, ECVF_SetByGameOverride);
+
+        // Keep the lake's SSR setting from DefaultEngine.ini. Tracing the distant
+        // canopy with Lumen leaves flickering square gaps in the reflected trees.
+        const IConsoleVariable* Water = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.Reflection"));
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_RAY_TRACING supported=%d enabled=%d water=%s"),
-            SupportsHardwareRayTracing(), bEnabled && IsRayTracingEnabled(), bEnabled ? TEXT("Lumen") : TEXT("SSR"));
+            SupportsHardwareRayTracing(), bEnabled && IsRayTracingEnabled(), Water && Water->GetInt() == 3 ? TEXT("SSR") : TEXT("Other"));
     }
 }
 

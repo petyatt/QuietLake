@@ -898,6 +898,9 @@ void ALakeEnvironment::BeginPlay()
         PP.LumenFinalGatherQuality = 1.0f;   // 2 doubled the indirect lighting cost among the bank grass
         PP.bOverride_LumenReflectionQuality = true;
         PP.LumenReflectionQuality = 2.0f;
+        // High SSR uses more samples on the lake, still capped by scalability.
+        PP.bOverride_ScreenSpaceReflectionQuality = true;
+        PP.ScreenSpaceReflectionQuality = 60.0f;
 
         auto Audio = [this](const TCHAR* Name, FVector Location, float Volume, bool Spatial)
         {
@@ -938,7 +941,8 @@ void ALakeEnvironment::BeginPlay()
         FVector Eye(Start - StartFacing * 250, Ground(Start - StartFacing * 250) + 170);
         FRotator View(-6, YawOf(StartFacing) + 25, 0);
         // Check reflections from the free camera, across the crests and down onto a light breeze.
-        const bool bWaterView = SceneView == TEXT("WaterClose") || SceneView == TEXT("WaterLine") || SceneView == TEXT("WaterFine") || SceneView == TEXT("WaterCamp");
+        const bool bWaterView = SceneView == TEXT("WaterClose") || SceneView == TEXT("WaterLine") || SceneView == TEXT("WaterFine")
+            || SceneView == TEXT("WaterCamp") || SceneView == TEXT("WaterMirror");
         if (bWaterView)
         {
             Eye = FVector(-4760, -21, LakeMap::SurfaceZ + 61);
@@ -953,7 +957,13 @@ void ALakeEnvironment::BeginPlay()
                 Eye.Z = LakeMap::SurfaceZ + 160;
                 View = FRotator(-28, -120, 0);
             }
-            if (SceneView == TEXT("WaterCamp"))
+            if (SceneView == TEXT("WaterMirror"))
+            {
+                // Calm morning: high contrast between reflected foliage and the sky.
+                Eye = FVector(Start, Ground(Start) + 160) + FVector(0, -14, 0);
+                View = FRotator(-5.5, -90, 0);
+            }
+            else if (SceneView == TEXT("WaterCamp"))
             {
                 // Standing angler, looking obliquely across the wind at the near bank.
                 View = FRotator(-22, -74, 0);
@@ -1157,9 +1167,16 @@ void ALakeEnvironment::BeginPlay()
                 {
                     Clear.Wind = SceneView == TEXT("WaterFine") ? .20f : .45f;
                     Clear.WindYaw = 60;
+                    if (SceneView == TEXT("WaterMirror"))
+                    {
+                        Clear.Wind = .08f;
+                        Clear.Cloud = .05f;
+                        Clear.Fog = .05f;
+                    }
                 }
                 Weather->SetWeatherNow(Clear);
-                Weather->SetHours(SceneView == TEXT("WaterCamp") ? 13.f : (bWaterView ? 14.78f : 9.5f));
+                const float WaterHour = SceneView == TEXT("WaterMirror") ? 8.53f : (SceneView == TEXT("WaterCamp") ? 13.f : 14.78f);
+                Weather->SetHours(bWaterView ? WaterHour : 9.5f);
                 // The drake's green head and chestnut breast read in the afternoon sun, not against it.
                 if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase)
                     || SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase)) Weather->SetHours(15.0f);
@@ -1196,7 +1213,7 @@ void ALakeEnvironment::BeginPlay()
                 Cam->GetCameraComponent()->SetFieldOfView(SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase) ? 88 : 60);
                 if (SceneView == TEXT("WaterClose")) Cam->GetCameraComponent()->SetFieldOfView(80);
                 if (SceneView == TEXT("WaterFine")) Cam->GetCameraComponent()->SetFieldOfView(48);
-                if (SceneView == TEXT("WaterCamp")) Cam->GetCameraComponent()->SetFieldOfView(90);
+                if (SceneView == TEXT("WaterCamp") || SceneView == TEXT("WaterMirror")) Cam->GetCameraComponent()->SetFieldOfView(90);
                 PC->SetViewTarget(Cam);
             }
         }, 0.2f, false);
