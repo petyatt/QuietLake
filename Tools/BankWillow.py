@@ -84,6 +84,7 @@ def limb(*knots):
 # Low, asymmetrical fork, heaviest on the water side.
 trunk = limb((0,0,-36,84),(1,0,6,79),(-4,0,38,59),(-7,4,88,47),(-23,2,146,49),
              (-42,0,202,55),(-48,-5,246,47),(-45,-6,267,26))
+root_start = len(verts)
 for i in range(14):
     a = i*tau/14+rand(-.12,.12)
     d, w = vec(a),vec(a+1.571)
@@ -96,6 +97,12 @@ for i in range(14):
     joint = knee.lerp(toe,.49)+w*rand(-15,15)+z*10
     limb((*origin,width*.65),(*(d*42+z*47),width),(*knee,width*.92),(*joint,width*.55),(*toe,2))
     limb((*knee,width*.49),(*(joint+w*29-z*8),width*.38),(*(toe+w*63),1))
+
+# The bank slopes away under the exposed roots. Bend their outer ends into the soil.
+for i in range(root_start,len(verts)):
+    x,y,h = verts[i]
+    grade = .24*x-.12*y
+    verts[i] = (x,y,h + min(grade,0) + .55*max(grade,0))
 
 left = limb((-32,1,185,32),(-86,1,221,25),(-135,-3,239,20),(-187,4,237,18),
             (-251,9,280,16),(-300,-3,300,13),(-359,0,312,10),(-408,19,353,7),(-480,15,381,4))
@@ -173,6 +180,24 @@ for base, x, y, h, drop in [
         limb((*node,1.2),(*(node.lerp(tip,.6)+z*7),.75),(*tip,.26))
         for k in range(5):
             shoots.append((tip,a+rand(-1.4,1.4),min(tip.z-9,drop*rand(.4,1.06)),rand(16,43)))
+# Fill the thinner landward rim without reshuffling the accepted crown or closing the fork.
+leaf_state = rng.getstate()
+for base, x, y, h, drop in [
+        (right[5],172,83,517,189),(right[6],236,24,473,182),
+        (land[2],185,-104,455,192),(land[3],236,-154,430,198),
+        (side[5],262,18,353,215),(side[4],195,-85,316,183),
+        (right[4],88,105,424,153),(land[1],65,-141,482,173)]:
+    end = V((x,y,h))
+    mid = base.lerp(end,.5)+vec(rand(0,tau))*16+z*18
+    limb((*base,2.9),(*mid,2.0),(*end,1.1))
+    for j in range(6):
+        a = j*2.4+rand(-.5,.5)
+        start = mid if j%3==0 else end
+        tip = start+vec(a)*rand(28,63)+z*rand(6,51)
+        limb((*start,1.3),(*(start.lerp(tip,.6)+z*11),.83),(*tip,.32))
+        for k in range(6):
+            shoots.append((tip,a+rand(-1.6,1.6),drop*rand(.55,1.12),rand(26,57)))
+rng.setstate(leaf_state)
 wood_count = len(faces)
 
 

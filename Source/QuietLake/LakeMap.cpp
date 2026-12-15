@@ -1246,7 +1246,8 @@ namespace
 
 TConstArrayView<FBankThing> LakeMap::Willows()
 {
-    static const TArray<FBankThing> Instance = { OnBank(-72, 92, 300), OnBank(-14, 38, 300), OnBank(-206, 100, 300), OnBank(-298, 24, 300) };
+    // Root flare on dry ground, with the low limb extending across the waterline.
+    static const TArray<FBankThing> Instance = { { FVector2D(-7145,12695), FVector2D(-1,0).GetRotated(13) } };
     return Instance;
 }
 FBankThing LakeMap::OldOak()

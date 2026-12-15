@@ -154,7 +154,7 @@ namespace LakeMap
     // --- details of the banks (decoration; the environment builds them) ---------------------------
     /** A thing on the bank: where it stands and the direction it faces (towards the water). */
     struct FBankThing { FVector2D Location, Facing; };
-    /** Weeping willows leaning over the water on the meadow bank and over the outflow. */
+    /** The solitary weeping willow on the village bank, facing along its low limb. */
     QUIETLAKE_API TConstArrayView<FBankThing> Willows();
     /** The old oak by the pier, the old pine on the high bank at "Омут" and the lookout bench beside it. */
     QUIETLAKE_API FBankThing OldOak();
