@@ -47,19 +47,16 @@ namespace
     void ApplyHardwareRayTracing(bool bRequested)
     {
         const bool bEnabled = bRequested && SupportsHardwareRayTracing();
-        auto SetOption = [](const TCHAR* Name, int32 Value)
+        auto SetIfChanged = [](const TCHAR* Name, int32 Value)
         {
-            IConsoleVariable* Option = IConsoleManager::Get().FindConsoleVariable(Name);
-            if (Option && Option->GetInt() != Value) Option->Set(Value, ECVF_SetByGameOverride);
-            return Option ? Option->GetInt() : -1;
+            IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+            if (Variable && Variable->GetInt() != Value) Variable->Set(Value, ECVF_SetByGameOverride);
         };
-        SetOption(TEXT("r.RayTracing.Enable"), bEnabled ? 1 : 0);
-        // Trace the same geometry on both sides of the viewport boundary.
-        const bool bHardware = bEnabled && IsRayTracingEnabled();
-        const int32 Screen = SetOption(TEXT("r.Lumen.Reflections.ScreenTraces"), bHardware ? 0 : 1);
-        const int32 Water = SetOption(TEXT("r.Water.SingleLayer.Reflection"), bHardware ? 1 : 3);
-        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_RAY_TRACING supported=%d enabled=%d water=%s screenTraces=%d"),
-            SupportsHardwareRayTracing(), bHardware, Water == 1 ? TEXT("Lumen") : TEXT("SSR"), Screen);
+        SetIfChanged(TEXT("r.RayTracing.Enable"), bEnabled ? 1 : 0);
+        // Off uses the project's screen-space water reflections. On lets Lumen trace the scene.
+        SetIfChanged(TEXT("r.Water.SingleLayer.Reflection"), bEnabled ? 1 : 3);
+        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_RAY_TRACING supported=%d enabled=%d water=%s"),
+            SupportsHardwareRayTracing(), bEnabled && IsRayTracingEnabled(), bEnabled ? TEXT("Lumen") : TEXT("SSR"));
     }
 }
 
