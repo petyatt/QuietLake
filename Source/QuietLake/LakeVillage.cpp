@@ -2,11 +2,8 @@
 #include "LakeVillageFences.h"
 #include "LakeMap.h"
 #include "LakeWeather.h"
-#include "Animation/TransformProviderData.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/InstancedSkinnedMeshComponent.h"
-#include "DynamicWindSkeletalData.h"
-#include "Engine/SkeletalMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -59,9 +56,8 @@ void ALakeVillage::BeginPlay()
 
 void ALakeVillage::PlantWillow()
 {
-    auto* Tree = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Plants/PV/Wind/SK_PV_Willow_A_Wind.SK_PV_Willow_A_Wind"));
-    auto* Wind = LoadObject<UTransformProviderData>(nullptr, TEXT("/Game/Plants/PV/Wind/DA_Wind_Willow.DA_Wind_Willow"));
-    if (!Tree || !Wind) return;
+    auto* Tree = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Plants/PV/Willow/SM_BankWillow.SM_BankWillow"));
+    if (!Tree) return;
 
     // Keep the bank planting random stream unchanged. Replace only the nearest old willow.
     const FVector2D Site(-6906.34, 13018.97);
@@ -89,25 +85,25 @@ void ALakeVillage::PlantWillow()
         break;
     }
     WillowBase = FVector(Base, Ground(Base) - 8);
-    auto* Crown = NewObject<UInstancedSkinnedMeshComponent>(this);
-    Crown->SetupAttachment(RootComponent);
-    Crown->SetMobility(EComponentMobility::Movable);
-    Crown->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Crown->SetSkinnedAssetAndUpdate(Tree, false);
-    Crown->SetTransformProvider(Wind);
-    AddInstanceComponent(Crown);
-    Crown->RegisterComponent();
-    Crown->AddInstance(FTransform(FRotator(0, 36, 0), WillowBase, FVector(1.04,1.04,.74)), 0, true);
+    // The long limb faces the lake. Only the flexible shoots respond to MPC_Weather.
+    auto* Willow = NewObject<UStaticMeshComponent>(this);
+    Willow->SetupAttachment(RootComponent);
+    Willow->SetStaticMesh(Tree);
+    Willow->SetRelativeLocationAndRotation(WillowBase, FRotator(0, -24, 0));
+    Willow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    AddInstanceComponent(Willow);
+    Willow->RegisterComponent();
 
     auto* Trunk = NewObject<UCapsuleComponent>(this);
     Trunk->SetupAttachment(RootComponent);
-    Trunk->InitCapsuleSize(32, 114);
-    Trunk->SetRelativeLocation(WillowBase + FVector(0,0,98));
+    Trunk->InitCapsuleSize(49, 147);
+    Trunk->SetRelativeLocationAndRotation(WillowBase + FVector(-19,8,115),
+        FQuat::FindBetweenNormals(FVector::UpVector, FVector(-.19,.08,1).GetSafeNormal()));
     Trunk->SetCollisionProfileName(TEXT("BlockAll"));
     AddInstanceComponent(Trunk);
     Trunk->RegisterComponent();
-    UE_LOG(LogTemp, Display, TEXT("LAKE_WILLOW base %s bounds %s wind %d"), *WillowBase.ToString(),
-        *Tree->GetBounds().BoxExtent.ToString(), Tree->GetAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass()) != nullptr);
+    UE_LOG(LogTemp, Display, TEXT("LAKE_WILLOW base %s bounds %s mesh %s"), *WillowBase.ToString(),
+        *Tree->GetBounds().BoxExtent.ToString(), *Tree->GetName());
 }
 
 void ALakeVillage::Build()
@@ -508,10 +504,10 @@ void ALakeVillage::RunPreview()
                     }, 4.6f, false);
             }
             const auto& Lot = LakeMap::Village().Plots[HouseIndex];
-            const auto P = bWillowWalk ? FVector2D(WillowBase) + FVector2D(310,850) : Lot.At(Lot.Front - 90, 0);
+            const auto P = bWillowWalk ? FVector2D(WillowBase) + FVector2D(300,1020) : Lot.At(Lot.Front - 90, 0);
             float Radius, HalfHeight;
             Fisher->GetSimpleCollisionCylinder(Radius, HalfHeight);
-            const float Yaw = YawOf(bWillowWalk ? FVector2D(WillowBase) - P : -Lot.Facing);
+            const float Yaw = YawOf(bWillowWalk ? FVector2D(WillowBase) + FVector2D(-155,70) - P : -Lot.Facing);
             Fisher->SetActorLocationAndRotation(FVector(P, Ground(P) + HalfHeight + 15),
                 FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
             PC->SetControlRotation(FRotator(7, Yaw, 0));
@@ -547,10 +543,10 @@ void ALakeVillage::RunPreview()
     if (FParse::Param(FCommandLine::Get(), TEXT("WillowPreview")))
     {
         const FVector Base = WillowBase;
-        Shot(TEXT("Willow_Lake.png"), Base + FVector(440, 985, 244), Base + FVector(0,0,321), 76, 6);
-        Shot(TEXT("Willow_Wind.png"), Base + FVector(440, 985, 244), Base + FVector(0,0,321), 76, 9);
+        Shot(TEXT("Willow_Lake.png"), Base + FVector(350, 1200, 246), Base + FVector(-155,70,337), 65, 6);
+        Shot(TEXT("Willow_Wind.png"), Base + FVector(350, 1200, 246), Base + FVector(-155,70,337), 65, 9);
         Shot(TEXT("Willow_Bank.png"), Base + FVector(-990, 840, 172), Base + FVector(0,0,317), 69, 13);
-        Shot(TEXT("Willow_Leaves.png"), Base + FVector(370, 490, 180), Base + FVector(85,90,274), 58, 17);
+        Shot(TEXT("Willow_Leaves.png"), Base + FVector(180, 505, 165), Base + FVector(-96,36,200), 63, 17);
         Shot(TEXT("Willow_Water.png"), Base + FVector(-470,-1270,425), Base + FVector(0,0,308), 66, 21);
         FTimerHandle Exit;
         GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 26.f, false);
