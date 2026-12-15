@@ -898,6 +898,11 @@ void ALakeEnvironment::BeginPlay()
         PP.LumenFinalGatherQuality = 1.0f;   // 2 doubled the indirect lighting cost among the bank grass
         PP.bOverride_LumenReflectionQuality = true;
         PP.LumenReflectionQuality = 2.0f;
+        PP.bOverride_LumenRayLightingMode = true;
+        PP.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLightingForReflections;
+        // Reach across the lake and into the second row of trees on the far bank.
+        PP.bOverride_LumenMaxTraceDistance = true;
+        PP.LumenMaxTraceDistance = 33000.0f;
         // High SSR uses more samples on the lake, still capped by scalability.
         PP.bOverride_ScreenSpaceReflectionQuality = true;
         PP.ScreenSpaceReflectionQuality = 60.0f;
@@ -1215,6 +1220,20 @@ void ALakeEnvironment::BeginPlay()
                 if (SceneView == TEXT("WaterFine")) Cam->GetCameraComponent()->SetFieldOfView(48);
                 if (SceneView == TEXT("WaterCamp") || SceneView == TEXT("WaterMirror")) Cam->GetCameraComponent()->SetFieldOfView(90);
                 PC->SetViewTarget(Cam);
+                if (SceneView == TEXT("WaterMirror") && FParse::Param(FCommandLine::Get(), TEXT("MirrorTilt")))
+                {
+                    // Start level, then move the entire shore above the viewport.
+                    for (int32 Frame = 1; Frame <= 36; ++Frame)
+                    {
+                        FTimerHandle Tilt;
+                        const float Alpha = FMath::SmoothStep(0.f, 36.f, float(Frame));
+                        const FRotator Angle(FMath::Lerp(View.Pitch, -30.5, double(Alpha)), View.Yaw, 0);
+                        GetWorldTimerManager().SetTimer(Tilt, FTimerDelegate::CreateWeakLambda(Cam, [Cam, Angle]
+                        {
+                            Cam->SetActorRotation(Angle);
+                        }), 18.6f + Frame / 24.f, false);
+                    }
+                }
             }
         }, 0.2f, false);
         const FString WindSuffix = PreviewWind >= 0.0f ? FString::Printf(TEXT("_Wind%.2f"), PreviewWind) : FString();

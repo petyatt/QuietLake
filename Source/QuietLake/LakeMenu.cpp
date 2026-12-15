@@ -47,15 +47,19 @@ namespace
     void ApplyHardwareRayTracing(bool bRequested)
     {
         const bool bEnabled = bRequested && SupportsHardwareRayTracing();
-        IConsoleVariable* RayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable"));
-        if (RayTracing && RayTracing->GetBool() != bEnabled)
-            RayTracing->Set(bEnabled ? 1 : 0, ECVF_SetByGameOverride);
-
-        // Keep the lake's SSR setting from DefaultEngine.ini. Tracing the distant
-        // canopy with Lumen leaves flickering square gaps in the reflected trees.
-        const IConsoleVariable* Water = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.Reflection"));
-        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_RAY_TRACING supported=%d enabled=%d water=%s"),
-            SupportsHardwareRayTracing(), bEnabled && IsRayTracingEnabled(), Water && Water->GetInt() == 3 ? TEXT("SSR") : TEXT("Other"));
+        auto SetOption = [](const TCHAR* Name, int32 Value)
+        {
+            IConsoleVariable* Option = IConsoleManager::Get().FindConsoleVariable(Name);
+            if (Option && Option->GetInt() != Value) Option->Set(Value, ECVF_SetByGameOverride);
+            return Option ? Option->GetInt() : -1;
+        };
+        SetOption(TEXT("r.RayTracing.Enable"), bEnabled ? 1 : 0);
+        // Trace the same geometry on both sides of the viewport boundary.
+        const bool bHardware = bEnabled && IsRayTracingEnabled();
+        const int32 Screen = SetOption(TEXT("r.Lumen.Reflections.ScreenTraces"), bHardware ? 0 : 1);
+        const int32 Water = SetOption(TEXT("r.Water.SingleLayer.Reflection"), bHardware ? 1 : 3);
+        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_RAY_TRACING supported=%d enabled=%d water=%s screenTraces=%d"),
+            SupportsHardwareRayTracing(), bHardware, Water == 1 ? TEXT("Lumen") : TEXT("SSR"), Screen);
     }
 }
 
