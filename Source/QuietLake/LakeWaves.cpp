@@ -14,8 +14,10 @@ namespace
 {
     // The longest stretch of open water the wind blows over (m): it limits how big the waves grow.
     constexpr float FetchM = 500.0f;
-    constexpr int32 WaveCount = 40;
-    constexpr float ShortestCm = 75.0f, LongestCm = 440.0f;
+    // Fixed bearings: only the downwind part contributes in any one weather.
+    // Sample enough different periods in that sector to avoid a dominant beat.
+    constexpr int32 WaveCount = 88;
+    constexpr float ShortestCm = 50.0f, LongestCm = 820.0f;
     // Short wind waves feel the bottom where the water is shallower than about half their length:
     // the engine fades them as 1 - exp(-2 depth / this).
     constexpr float WaveMaskDepthCm = 60.0f;
@@ -35,7 +37,10 @@ float ULakeWaveGenerator::PeakWavelength(float WindSpeed)
     // Peak period Tp = 0.286 (g F / U^2)^(1/3) U / g, deep-water wavelength g Tp^2 / 2 pi.
     const float U = FMath::Max(2.0f, WindSpeed);
     const float Tp = 0.286f * FMath::Pow(9.81f * FetchM / (U * U), 1.0f / 3.0f) * U / 9.81f;
-    return FMath::Clamp(100.0f * 9.81f * Tp * Tp / (2 * PI), 130.0f, 380.0f);
+    // Shift the visual peak towards longer crests in fresh wind while
+    // preserving the total height and the engine's gravity dispersion.
+    const float Stretch = 1.f + .74f * FMath::SmoothStep(3.f, 9.f, U);
+    return FMath::Clamp(100.0f * 9.81f * Tp * Tp / (2 * PI) * Stretch, 130.0f, 380.0f);
 }
 
 float ULakeWaveGenerator::Ripple(float WindSpeed)
@@ -50,6 +55,7 @@ void ULakeWaveGenerator::MakeWaves(float WindSpeed, float WindYaw, TArray<FGerst
     const float Hs = SignificantHeight(WindSpeed);
     const float LogPeak = FMath::Loge(PeakWavelength(WindSpeed));
     const float Wind = FMath::DegreesToRadians(WindYaw);
+    const float Fresh = FMath::SmoothStep(3.f, 8.f, WindSpeed);
     float Weights[WaveCount];
     float Sum = 0;
     for (int32 I = 0; I < WaveCount; ++I)
@@ -62,10 +68,11 @@ void ULakeWaveGenerator::MakeWaves(float WindSpeed, float WindYaw, TArray<FGerst
         const float Length = ShortestCm * FMath::Pow(LongestCm / ShortestCm, Band);
         const float Ahead = FMath::Max(0.0f, FMath::Cos(Angle - Wind));
         const float Offset = FMath::Loge(Length) - LogPeak;
-        // Short chop spreads further across the wind than the longer crests.
+        // A broader long-period tail breaks up the regular beat; in a fresh
+        // wind, favour waves travelling together over crossing short chop.
         const float Along = Ahead * Ahead;
-        const float Spread = FMath::Lerp(Along, Along * Along, Band);
-        const float Width = Offset < 0 ? 0.59f : 0.37f;
+        const float Spread = FMath::Lerp(Along, Along * Along, Band) * FMath::Lerp(1.f, Along, Fresh);
+        const float Width = Offset < 0 ? FMath::Lerp(.55f, .64f, Fresh) : FMath::Lerp(.37f, .66f, Fresh);
         Weights[I] = FMath::Exp(-0.5f * FMath::Square(Offset / Width)) * Spread;
         Sum += Weights[I];
         FGerstnerWave& W = OutWaves.AddDefaulted_GetRef();
@@ -185,7 +192,6 @@ void ULakeWaves::ApplyRipple(float Speed)
         Material->SetTextureParameterValue(TEXT("WindShoreMask"), ShoreMask);
         Material->SetVectorParameterValue(TEXT("WindShoreUV"), ShoreUV);
     }
-    Material->SetVectorParameterValue(TEXT("RippleDrift"), FLinearColor(FineDrift.X, FineDrift.Y, MidDrift.X, MidDrift.Y));
     ShownRipple = Ripple;
 }
 
@@ -228,16 +234,11 @@ void ULakeWaves::Tick(float DeltaTime)
         Rebuild(SmoothWind, SmoothYaw);
         NextRebuild = Now + 0.25;
     }
-    // The fine ripple runs downwind at about the pace of short wind waves, the two layers a little
-    // apart in course and pace so that they never lock into one moving picture.
-    {
-        const float Pace = FMath::Lerp(17.0f, 63.0f, ULakeWaveGenerator::Ripple(RippleWind)) * DeltaTime;
-        const float Course = FMath::DegreesToRadians(SmoothYaw);
-        GustDrift += FVector2D(FMath::Cos(Course), FMath::Sin(Course)) * (RippleWind * 54.f * DeltaTime);
-        FineDrift += FVector2D(FMath::Cos(Course - 0.14f), FMath::Sin(Course - 0.14f)) * Pace;
-        MidDrift += FVector2D(FMath::Cos(Course + 0.3f), FMath::Sin(Course + 0.3f)) * Pace * 1.5f;
-        ApplyRipple(RippleWind);
-    }
+    // Only the gust envelope travels with the air. Each short wave in the
+    // material propagates at its own speed, even as the wind changes.
+    const float Course = FMath::DegreesToRadians(SmoothYaw);
+    GustDrift += FVector2D(FMath::Cos(Course), FMath::Sin(Course)) * (RippleWind * 33.f * DeltaTime);
+    ApplyRipple(RippleWind);
     if (Now >= NextLog)
     {
         NextLog = Now + 30.0;

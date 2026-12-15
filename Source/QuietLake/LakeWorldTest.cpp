@@ -603,6 +603,23 @@ bool FLakeWavesTest::RunTest(const FString& Parameters)
             Short > Total * .05f && Long > Total * .05f);
         TestTrue(TEXT("Turning the wind preserves energy"), FMath::IsNearlyEqual(
             Energy(Set), ULakeWaveGenerator::SignificantHeight(9), .01f));
+        // The visible slope, unlike the height, is weighted by wave number.
+        // Check its expected autocorrelation across independent wave phases.
+        double PeakRepeat = 0;
+        for (int Step = 12; Step <= 160; ++Step)
+        {
+            const double Lag = Step * .05;
+            double Power = 0, Correlated = 0;
+            for (const auto& W : Set)
+            {
+                const double K = 2 * UE_DOUBLE_PI / W.WaveLength;
+                const double E = FMath::Square(W.Amplitude * K);
+                Power += E;
+                Correlated += E * FMath::Cos(Lag * FMath::Sqrt(980. * K));
+            }
+            PeakRepeat = FMath::Max(PeakRepeat, Correlated / Power);
+        }
+        TestTrue(FString::Printf(TEXT("No strong recurring slope pattern at %d deg (%.3f)"), Yaw, PeakRepeat), PeakRepeat < .32);
     }
     // Most of the energy runs with the wind (towards +Y here); none against it.
     float With = 0, Against = 0;

@@ -1206,6 +1206,8 @@ void ALakeEnvironment::BeginPlay()
         if (bFrames)
         {
             ShotCount = 96;
+            FParse::Value(FCommandLine::Get(), TEXT("WaveFrameCount="), ShotCount);
+            ShotCount = FMath::Clamp(ShotCount, 1, 720);
             ShotGap = 1.0f / 24;
         }
         // Let the Gerstner spectrum settle after switching from the startup weather.

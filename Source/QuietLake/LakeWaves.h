@@ -9,7 +9,7 @@ class UTexture2D;
 
 /**
  * Wind waves of the lake as engine Water Gerstner waves. The set of waves is fixed (wavelengths
- * 0.75-4.4 m, directions all round), only their heights follow the wind: the waves running with it
+ * 0.5-8.2 m, directions all round), only their heights follow the wind: the waves running with it
  * and near the fetch-limited peak wavelength of a small lake grow, the rest fade. Changing the wind
  * never shifts a wave's phase, so the surface does not jump.
  */
@@ -76,6 +76,5 @@ private:
     FVector2D GustDrift = FVector2D::ZeroVector;
     float Built = -1.0f, BuiltYaw = 0.0f;
     float ShownRipple = -1.0f;
-    FVector2D FineDrift = FVector2D::ZeroVector, MidDrift = FVector2D::ZeroVector;   // cm the fine ripple has drifted
     double NextSetup = 0, NextRebuild = 0, NextLog = 0;
 };
