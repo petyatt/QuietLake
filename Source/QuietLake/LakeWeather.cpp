@@ -22,6 +22,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/HUD.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -529,6 +530,8 @@ void ALakeWeather::BeginPlay()
         const bool bGroundLight = FParse::Param(FCommandLine::Get(), TEXT("GroundLightPreview"));
         const bool bWaterLight = FParse::Param(FCommandLine::Get(), TEXT("WaterLightPreview"));
         const bool bRainGrass = FParse::Param(FCommandLine::Get(), TEXT("RainGrassTurnPreview"));
+        const bool bRainReview = FParse::Param(FCommandLine::Get(), TEXT("RainReview"));
+        const bool bRainFrames = bRainReview && FParse::Param(FCommandLine::Get(), TEXT("RainFrames"));
         const bool bRainTurn = bRainGrass || FParse::Param(FCommandLine::Get(), TEXT("RainTurnPreview"));
         const bool bRayTracingPreview = FParse::Param(FCommandLine::Get(), TEXT("RayTracingPreview"));
         if (bGroundLight)
@@ -568,20 +571,29 @@ void ALakeWeather::BeginPlay()
                 { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainGrass_Before.png"), 0, -6 },
                 { 13, 0.94f, 0.1f, 0.8f, 0.18f, TEXT("RainGrass_Settled.png"), 180, -37 },
             };
+        // -WeatherPreview -RainReview, optionally -RainFrames -UseFixedTimeStep -FPS=24.
+        if (bRainReview)
+            Shots = {
+                { 14, .90f, .07f, .16f, .10f, TEXT("Rain_Mist.png"), -68, -32 },
+                { 14, .96f, .12f, .53f, .26f, TEXT("Rain_Shore.png"), 16, -7 },
+                { 14, .98f, .14f, .58f, .17f, TEXT("Rain_Rings.png"), -68, -32 },
+                { 14, 1.f, .23f, .92f, .54f, TEXT("Rain_Squall.png"), -55, -13 },
+            };
         // The night run does not wait for the day: the first pose is set as soon as the world exists.
         // Ten seconds per night frame, and the camera is already in place ten seconds before the
         // shot: the auto exposure needs that long to settle, so each frame shows what the player
         // actually sees rather than a moment mid-adaptation.
         const float First = bNightOnly ? 12.0f : 18.0f;
-        const float Gap = bNightOnly ? 12.0f : 9.0f;
+        const float Gap = bNightOnly || bRainFrames ? 12.0f : 9.0f;
         const float PoseLead = bNightOnly ? 10.0f : 7.0f;
         for (int32 I = 0; I < Shots.Num(); ++I)
         {
             const FShot Shot = Shots[I];
             const float At = First + I * Gap;
             const bool bCampfireShot = bRayTracingPreview && I == 1;
+            const bool bOverWater = bRainReview && I != 1;
             FTimerHandle Pose, Snap;
-            GetWorldTimerManager().SetTimer(Pose, [this, Shot, PoseLead, bGroundLight, bWaterLight, bRainTurn, bRainGrass, bRayTracingPreview, bCampfireShot]
+            GetWorldTimerManager().SetTimer(Pose, [this, Shot, PoseLead, bGroundLight, bWaterLight, bRainTurn, bRainGrass, bRayTracingPreview, bCampfireShot, bOverWater, bRainReview]
             {
                 FLakeWeatherState W;
                 W.Cloud = Shot.Cloud; W.Fog = Shot.Fog; W.Rain = Shot.Rain; W.Wind = Shot.Wind; W.WindYaw = 60;
@@ -596,6 +608,7 @@ void ALakeWeather::BeginPlay()
                 if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
                     if (APawn* Pawn = PC->GetPawn())
                     {
+                        if (bRainReview && PC->MyHUD) PC->MyHUD->bShowHUD = false;
                         if (bCampfireShot)
                         {
                             PC->SetViewTarget(Pawn);
@@ -607,7 +620,7 @@ void ALakeWeather::BeginPlay()
                             }
                             return;
                         }
-                        if (bRainTurn || bRayTracingPreview)
+                        if (bOverWater || bRainTurn || bRayTracingPreview)
                         {
                             ACameraActor* Cam = Cast<ACameraActor>(PC->GetViewTarget());
                             if (!Cam) Cam = GetWorld()->SpawnActor<ACameraActor>();
@@ -617,7 +630,8 @@ void ALakeWeather::BeginPlay()
                                 const FVector Eye = bRainGrass
                                     ? FVector(Meadow, LakeMap::Ground(Meadow.X, Meadow.Y) + 165)
                                     : FVector(LakeMap::Centre, LakeMap::SurfaceZ + 160);
-                                Cam->SetActorLocationAndRotation(Eye, FRotator(Shot.Pitch, Shot.Turn, 0));
+                                Cam->SetActorLocationAndRotation(bOverWater ? FVector(-4760, -21, LakeMap::SurfaceZ + 155) : Eye,
+                                    FRotator(Shot.Pitch, Shot.Turn, 0));
                                 PC->SetViewTarget(Cam);
                                 if (Shot.Turn == 180)
                                 {
@@ -676,9 +690,18 @@ void ALakeWeather::BeginPlay()
             // Frame time over the last 4 s before the shot (logged with it).
             FTimerHandle Measure;
             GetWorldTimerManager().SetTimer(Measure, [this] { PreviewFrameSeconds = 0; PreviewFrames = 0; bMeasureFrames = true; }, At - 4.0f, false);
-            GetWorldTimerManager().SetTimer(Snap, [this, Shot]
+            if (bRainFrames)
+                for (int32 Frame = 0; Frame < 72; ++Frame)
+                {
+                    const FString File = FString::Printf(TEXT("RainFrames/%s_%03d.png"), *FPaths::GetBaseFilename(Shot.File), Frame);
+                    FTimerHandle Capture;
+                    GetWorldTimerManager().SetTimer(Capture, [File] {
+                        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / File, false, false);
+                    }, At + (Frame + 1.5f) / 24.f, false);
+                }
+            GetWorldTimerManager().SetTimer(Snap, [this, Shot, bRainReview]
             {
-                FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / Shot.File, true, false);
+                FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / Shot.File, !bRainReview, false);
                 const FFishConditions C = FishConditions();
                 FString Bite;
                 for (int32 Sp = 0; Sp < LakeFish::NumSpecies(); ++Sp) Bite += FString::Printf(TEXT(" %s %.2f"), *LakeFish::Info((EFishSpecies)Sp).Id, LakeFish::Activity((EFishSpecies)Sp, C));
@@ -876,11 +899,20 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         RainTiles->SetCastShadow(false);
         RainTiles->SetCanEverAffectNavigation(false);
         RainTiles->SetUsingAbsoluteLocation(true);
+        // Independently seeded populations share the same mesh. The material
+        // collapses inactive drops before rasterization in lighter weather.
+        RainTiles->SetNumCustomDataFloats(1);
+        RainTiles->SetBoundsScale(1.6f);
         constexpr float RainTileSize = 1200;
         for (int32 Y = -2; Y <= 2; ++Y)
             for (int32 X = -2; X <= 2; ++X)
-                RainTiles->AddInstance(FTransform(FVector(X * RainTileSize, Y * RainTileSize, 0)));
+                for (int32 Layer = 0; Layer < 5; ++Layer)
+                {
+                    const int32 Index = RainTiles->AddInstance(FTransform(FVector(X * RainTileSize, Y * RainTileSize, 0)));
+                    RainTiles->SetCustomDataValue(Index, 0, float(Layer));
+                }
         RainTiles->RegisterComponent();
+        RainMaterial = RainTiles->CreateDynamicMaterialInstance(0);
         auto Sound = [this](const TCHAR* Name)
         {
             auto* A = NewObject<UAudioComponent>(this);
@@ -1197,13 +1229,19 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             MPC->SetScalarParameterValue(TEXT("Sunshine"), Day * (1 - S(0.35f, 0.9f, W.Cloud)) * (1 - S(0.3f, 0.8f, EffectiveFog())) * (1 - W.Rain));
         }
 
-    // The padded grid covers the material's 15.5 m fade in every direction, including wind drift.
+    // The grid snaps by whole tiles. M_Rain seeds drops in world space so
+    // crossing a tile boundary doesn't restart the rain around the player.
     FVector Camera = FVector::ZeroVector;
     if (APlayerController* PC = World->GetFirstPlayerController())
         if (PC->PlayerCameraManager) Camera = PC->PlayerCameraManager->GetCameraLocation();
     RainTiles->SetVisibility(W.Rain > 0.01f);
     if (W.Rain > 0.01f)
     {
+        if (RainMaterial)
+        {
+            const FVector Gust = WindVelocity();
+            RainMaterial->SetVectorParameterValue(TEXT("RainWind"), FLinearColor(Gust.X, Gust.Y, 0, 0));
+        }
         constexpr float Tile = 1200.0f;
         RainTiles->SetWorldLocation(FVector(FMath::GridSnap(Camera.X, Tile), FMath::GridSnap(Camera.Y, Tile), Camera.Z - 550));
     }

@@ -168,6 +168,7 @@ private:
     float PreviewStrikeAt = -1;              // previews: a close strike at this server time
     UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WeatherParameters;
     UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RainTiles;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> RainMaterial;
     UPROPERTY() TObjectPtr<class UAudioComponent> RainLightSound;
     UPROPERTY() TObjectPtr<class UAudioComponent> RainHeavySound;
     UPROPERTY() TObjectPtr<class UAudioComponent> CricketSound;

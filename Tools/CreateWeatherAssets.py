@@ -82,46 +82,66 @@ tm = node(mat, unreal.MaterialExpressionTime)
 wp = node(mat, unreal.MaterialExpressionWorldPosition)
 cam = node(mat, unreal.MaterialExpressionCameraPositionWS)
 uv = node(mat, unreal.MaterialExpressionTextureCoordinate)
-rain, wind, wx, wy, day = (weather(mat, n) for n in ('Rain', 'Wind', 'WindDirX', 'WindDirY', 'Daylight'))
+rain, day = (weather(mat, n) for n in ('Rain', 'Daylight'))
+wind = node(mat, unreal.MaterialExpressionVectorParameter, parameter_name='RainWind',
+            default_value=unreal.LinearColor(0, 0, 0, 0))
+layer = node(mat, unreal.MaterialExpressionPerInstanceCustomData, data_index=0)
+tangent = node(mat, unreal.MaterialExpressionVertexTangentWS)
 F1, F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
 wpo = custom(mat, """
-// Recover the same top-centre for all four vertices of the source quad (cm).
+// All corners of a drop must agree on the tile, lifetime and trajectory.
 float side = 2.0 * UV.x - 1.0;
-float3 anchor = P + float3(-0.4 * side, 0, 20.0 * A);
+float3 anchor = P - Tangent * (.4 * side) + float3(0,0,20*A);
 float2 tile = floor(anchor.xy / 1200.0 + 0.5);
-float seed = frac(dot(tile, float2(0.381966, 0.61871)) + C.r);
-float speed = lerp(425.0, 870.0, C.r);
-float phase = frac(C.b + seed - T * speed / 1400.0);
-float2 windRun = float2(X,Y) * W * 520.0;
-float3 centre = anchor + float3((0.5 - phase) * windRun, (phase - C.b) * 1400.0);
-float3 flight = normalize(float3(windRun / 1400.0, -1.0));
+float seed = frac(dot(tile, float2(.618034,.414214)) + .754878*Layer);
+float size = frac(C.r + seed);
+float speed = lerp(355,890,size);
+// Compensate for camera height in the phase so bobbing doesn't lift the
+// rain. Change the impact point on every pass through the volume.
+float cycle = (T*speed + Cam.z) / 1400 + C.b + seed;
+float phase = frac(cycle);
+float2 jitter = frac(float2(C.g,C.r)*float2(5.73,8.21) + seed*float2(9.17,5.13)
+                     + floor(cycle)*float2(.381966,.732051)) - .5;
+float2 slope = Wind.xy * (lerp(.64,.43,size) / speed);
+slope *= rsqrt(1 + dot(slope,slope));
+slope += .035*jitter;
+float3 centre = float3(anchor.xy + jitter*225 + (phase-.5)*1400*slope, Cam.z+850-phase*1400);
+float3 flight = normalize(float3(slope,-1));
 float3 eye = Cam - centre;
+float density = R*(.46 + .54*R);
+if (C.g >= density || dot(eye,eye) > 1600*1600 || centre.z < -40)
+    return centre - P;
 float3 right = cross(flight, eye);
 right *= rsqrt(max(dot(right,right), 0.0001));
-float width = max(lerp(0.10, 0.24, C.r), length(eye) * 0.00057);
-float trail = lerp(3.0, 15.0, C.r * C.r) * lerp(0.65, 1.0, R);
+// A very close drop is out of focus. Limit its apparent length, and
+// preserve pixel coverage in the distance without making bright needles.
+float d = length(eye);
+float width = max(lerp(.08,.17,size), d*.00079) + .12*(1-smoothstep(90,250,d));
+float trail = min(.048*d, speed*lerp(.009,.020,size)*lerp(.42,1,smoothstep(.04,.8,R)));
 return centre - P + right * (side * width) + flight * ((A - 0.5) * trail);
 """, [('C', vc, ''), ('A', vc, 'A'), ('UV', uv, ''), ('P', wp, ''), ('Cam', cam, ''), ('T', tm, ''),
-      ('X', wx, ''), ('Y', wy, ''), ('W', wind, ''), ('R', rain, '')], F3)
+      ('Tangent', tangent, ''), ('Layer', layer, ''), ('Wind', wind, ''), ('R', rain, '')], F3)
 prop(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 opacity = custom(mat, """
 float d = distance(P, Cam);
-float fade = smoothstep(30, 95, d) * (1 - smoothstep(850, 1550, d));
-// Keep the drizzle gate unchanged; use more of the existing drop pool in a downpour.
-float density = saturate(R + 0.28 * smoothstep(0.35, 0.82, R));
-float coverage = saturate((density - C.g) * 25) * saturate(0.34 / max(0.13, d * 0.00057));
-float edge = saturate(1 - abs(2 * UV.x - 1));
-float tail = smoothstep(0.0, 0.55, A) * (1 - smoothstep(0.78, 1.0, A));
-return coverage * fade * edge * tail * lerp(0.32, 0.58, C.r) * smoothstep(-25, -21, P.z);
+float fade = smoothstep(78,245,d)*(1-smoothstep(840,1580,d));
+float z = P.z - Cam.z;
+fade *= smoothstep(-545,-390,z)*(1-smoothstep(660,840,z));
+float coverage = saturate((R*(.46+.54*R) - C.g)*40) * saturate(.32 / max(.14, d*.00079));
+float u = 2*UV.x - 1;
+float edge = exp2(-4.5*u*u);
+float tail = smoothstep(0,.64,A)*(1-smoothstep(.78,1,A));
+return fade*coverage*edge*tail*lerp(.18,.38,C.r)*lerp(.50,1,R)*smoothstep(-25,-21,P.z);
 """, [('C', vc, ''), ('A', vc, 'A'), ('UV', uv, ''), ('R', rain, ''), ('P', wp, ''), ('Cam', cam, '')], F1)
 contact = node(mat, unreal.MaterialExpressionDepthFade, fade_distance_default=12.0)
 if not lib.connect_material_expressions(opacity, '', contact, str(lib.get_material_expression_input_names(contact)[0])):
     raise RuntimeError('Cannot connect rain contact fade')
 prop(contact, unreal.MaterialProperty.MP_OPACITY)
-colour = custom(mat, 'return float3(0.5, 0.53, 0.56) * (0.06 + 0.94 * D);', [('D', day, '')], F3)
+colour = custom(mat, 'return float3(.46,.50,.55) * (.015 + .985 * D);', [('D', day, '')], F3)
 prop(colour, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-lib.recompile_material(mat)
-unreal.EditorAssetLibrary.save_asset(path)
+errors = lib.recompile_material(mat)
+assert not errors, errors
+assert unreal.EditorAssetLibrary.save_loaded_asset(mat), path
 
 if os.environ.get('QUIET_LAKE_RAIN_MATERIAL_ONLY') == '1':
     unreal.log('QUIET_LAKE_RAIN_MATERIAL_READY')

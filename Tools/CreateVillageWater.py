@@ -111,31 +111,48 @@ float footprint = max(length(dx), length(dy));
 float visible = (1 - smoothstep(0.8, 3.5, footprint)) * (1 - smoothstep(1600, 3000, distance(C, P)));
 if (Rain > 0.003 && visible > 0)
 {
-    float2 grid = P.xy / 32.0;
-    // Radius is at most half a cell, so these four cells contain every contributing centre.
-    float2 base = floor(grid - 0.5);
-    [unroll] for (int y = 0; y < 2; ++y)
-    [unroll] for (int x = 0; x < 2; ++x)
+    // Larger drops leave an expanding wave train. Small, quicker impacts
+    // break up their reflections, especially when a shower turns to rain.
+    [unroll] for (int layer = 0; layer < 2; ++layer)
     {
-        float2 cell = base + float2(x,y);
-        uint key = asuint(int(cell.x)) * 1597334677u ^ asuint(int(cell.y)) * 3812015801u;
-        key ^= key >> 16; key *= 2246822519u; key ^= key >> 13;
-        float cycle = Seconds * (0.80 + 0.50 * ((key & 255u) / 255.0)) + ((key >> 8) & 65535u) / 65536.0;
-        uint event = key + uint(floor(cycle)) * 747796405u;
-        event ^= event >> 16; event *= 2246822519u; event ^= event >> 13;
-        float gate = (event & 255u) / 256.0;
-        float size = ((event >> 8) & 255u) / 255.0;
-        float age = frac(cycle);
-        float envelope = saturate((Rain - gate) * 16) * smoothstep(0, 0.035, age) * (1 - smoothstep(0.14, 0.72, age));
-        float2 centre = (float2((event >> 16) & 255u, event >> 24) + 0.5) / 256.0;
-        float2 delta = (grid - cell - centre) * 32.0;
-        float dist = length(delta);
-        float radius = lerp(11.0, 19.0, size) * lerp(0.75, 1.0, Rain) * age;
-        float width = 0.68 + age * 0.75 + footprint * 0.42;
-        float crest = (dist - radius) / width;
-        float wake = crest + 3.4;
-        float wave = crest * exp2(-crest * crest) + smoothstep(3, 7, radius) * 0.5 * wake * exp2(-wake * wake);
-        slope += (delta / max(0.25, dist)) * wave * envelope * lerp(0.21, 0.46, size) * lerp(0.56, 1, Rain) * visible;
+        bool small = layer == 1;
+        float spacing = small ? 10.5 : 28.0;
+        float strength = small ? 1 - smoothstep(.35,1.45,footprint) : 1;
+        float density = small ? Rain*(.43+.57*Rain) : smoothstep(.01,.89,Rain);
+        float2 grid = P.xy / spacing;
+        // Keep the whole wake inside half a cell so four neighbours suffice.
+        float2 base = floor(grid - 0.5);
+        [unroll] for (int y = 0; y < 2; ++y)
+        [unroll] for (int x = 0; x < 2; ++x)
+        {
+            float2 cell = base + float2(x,y);
+            uint key = asuint(int(cell.x)) * 1597334677u ^ asuint(int(cell.y)) * 3812015801u;
+            key ^= small ? 0xabc98389u : 0x27d4eb2fu;
+            key ^= key >> 16; key *= 2246822519u; key ^= key >> 13;
+            float rate = (small ? 2.65 : 1.28) * (.86+.28*((key & 255u)/255.0));
+            float cycle = Seconds*rate + ((key >> 8) & 65535u) / 65536.0;
+            uint event = key + uint(floor(cycle)) * 747796405u;
+            event ^= event >> 16; event *= 2246822519u; event ^= event >> 13;
+            float gate = (event & 255u) / 256.0;
+            float size = ((event >> 8) & 255u) / 255.0;
+            float age = frac(cycle);
+            float envelope = saturate((density-gate)*32) * smoothstep(0,.04,age) * (1-smoothstep(.20,.94,age));
+            float2 centre = (float2((event >> 16) & 255u, event >> 24) + 0.5) / 256.0;
+            float2 delta = (grid - cell - centre) * spacing;
+            float dist = length(delta);
+            float scale = spacing / 30.0;
+            float radius = scale * lerp(12.8,17.5,size) * age;
+            float width = scale*(.53+.48*age) + footprint*.42;
+            float crest = (dist - radius) / width;
+            // Brief central rebound, followed by increasingly separated crests.
+            float rebound = exp2(-dist*dist/(scale*scale*1.4)) * (1-smoothstep(.04,.21,age));
+            float wake = crest + 3.75;
+            float wave = crest*exp2(-crest*crest) + smoothstep(.14,.38,age)*.54*wake*exp2(-wake*wake);
+            wave += rebound * (.84 - 1.85*smoothstep(.04,.12,age));
+            float amplitude = lerp(.16,.41,size) * (small ? .74 : 1) * lerp(.62,1,Rain);
+            float fade = visible * strength * (1-smoothstep(.41,.5,dist/spacing));
+            slope += (delta/max(.24,dist)) * wave * envelope * amplitude * fade;
+        }
     }
 }
 return normalize(float3(-slope, 1));
