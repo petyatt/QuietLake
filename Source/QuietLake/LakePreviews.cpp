@@ -1410,10 +1410,23 @@ void ALakeCharacter::RunPreviews()
         At(6.0f, [this] { NextActionTime = 0; ServerFish_Implementation(); });
         At(6.6f, [this] { ServerRelease_Implementation(); });
         struct FWind { const TCHAR* Name; float Wind; float Rain = 0; };
-        static const FWind Winds[] = { { TEXT("Calm"), 0.03f }, { TEXT("Breeze"), 0.4f }, { TEXT("Strong"), 0.85f }, { TEXT("Rain"), 0.05f, 0.6f } };
+        // -WavePreview -WaveSweep keeps the same camera and lighting at four dry wind speeds.
+        const bool bSweep = FParse::Param(FCommandLine::Get(), TEXT("WaveSweep"));
+        // For motion review use -WaveSweep -WaveFrames -UseFixedTimeStep -FPS=24.
+        const bool bFrames = bSweep && FParse::Param(FCommandLine::Get(), TEXT("WaveFrames"));
+        // Isolate buoyancy from bites in the controlled comparison, after the cast
+        // has put fresh bait on the hook and before it lands.
+        if (bSweep) At(6.7f, [this] { bBaitPresent = false; });
+        const float Interval = bFrames ? 28.f : 26.f;
+        const FWind Winds[] = {
+            bSweep ? FWind{TEXT("01ms"), 1.f/12} : FWind{TEXT("Calm"), 0.03f},
+            bSweep ? FWind{TEXT("03ms"), 3.f/12} : FWind{TEXT("Breeze"), 0.4f},
+            bSweep ? FWind{TEXT("06ms"), 6.f/12} : FWind{TEXT("Strong"), 0.85f},
+            bSweep ? FWind{TEXT("09ms"), 9.f/12} : FWind{TEXT("Rain"), 0.05f, 0.6f}
+        };
         for (int32 K = 0; K < UE_ARRAY_COUNT(Winds); ++K)
         {
-            const float T0 = 10.0f + K * 26.0f;
+            const float T0 = 10.0f + K * Interval;
             const FWind Wind = Winds[K];
             At(T0, [this, Wind, WindYaw]
             {
@@ -1437,19 +1450,33 @@ void ALakeCharacter::RunPreviews()
                 LookFrom(GetActorLocation() + FVector(0, 0, 90) + GetActorRightVector() * 120,
                          GetActorLocation() + GetActorForwardVector() * 2500 + FVector(0, 0, -400), 70);
             });
-            At(T0 + 23.0f, [Shot, Wind] { Shot(FString::Printf(TEXT("Waves_%s_Lake.png"), Wind.Name)); });
+            if (bFrames)
+            {
+                for (int32 Frame = 0; Frame < 96; ++Frame)
+                    // Place each timer between fixed ticks to avoid coalescing two requests.
+                    At(T0 + 23.f + (Frame + .5f) / 24.f, [Shot, Wind, Frame]
+                    {
+                        Shot(FString::Printf(TEXT("WaveFrames/%s_%03d.png"), Wind.Name, Frame));
+                    });
+            }
+            else
+            {
+                At(T0 + 23.0f, [Shot, Wind] { Shot(FString::Printf(TEXT("Waves_%s_Lake.png"), Wind.Name)); });
+                if (bSweep)
+                    At(T0 + 24.0f, [Shot, Wind] { Shot(FString::Printf(TEXT("Waves_%s_Later.png"), Wind.Name)); });
+            }
             for (int32 I = 0; I < 40; ++I)
                 At(T0 + 10.0f + I * 0.25f, [this, Wind, I]
                 {
                     if (!RodVisual) return;
                     const FVector Keel = RodVisual->FloatKeel(), Tip = RodVisual->FloatTip();
                     const ULakeWaves* Waves = ULakeWaves::Get(GetWorld());
-                    UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_WAVES_FLOAT %s t=%.2f surface %.2f cm, float keel %.2f tip %.2f cm, tilt %.1f deg, waves built for %.1f m/s"),
+                    UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_WAVES_FLOAT %s t=%.2f surface %.2f cm, float keel %.2f tip %.2f cm, tilt %.1f deg, waves built for %.1f m/s, bite motion %d"),
                         Wind.Name, I * 0.25f, ULakeWaves::SurfaceAt(GetWorld(), FVector2D(Keel)) - LakeFish::SurfaceZ, Keel.Z - LakeFish::SurfaceZ, Tip.Z - LakeFish::SurfaceZ,
-                        FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Tip - Keel).GetSafeNormal().Z, -1.0f, 1.0f))), Waves ? Waves->BuiltWind() : -1.0f);
+                        FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Tip - Keel).GetSafeNormal().Z, -1.0f, 1.0f))), Waves ? Waves->BuiltWind() : -1.0f, int32(BiteMotion));
                 });
         }
-        At(10.0f + UE_ARRAY_COUNT(Winds) * 26.0f + 1.0f, [] { FPlatformMisc::RequestExit(false); });
+        At(10.0f + UE_ARRAY_COUNT(Winds) * Interval + 1.0f, [] { FPlatformMisc::RequestExit(false); });
     }
     // -GroundbaitPreview: at the camp on a calm morning the angler throws three balls of groundbait
     // 6 m out (the ball in flight, the rings); then for four minutes the log counts the fish within

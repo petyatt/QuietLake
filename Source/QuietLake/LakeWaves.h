@@ -5,10 +5,11 @@
 #include "LakeWaves.generated.h"
 
 class UWaterBodyComponent;
+class UTexture2D;
 
 /**
  * Wind waves of the lake as engine Water Gerstner waves. The set of waves is fixed (wavelengths
- * 1.1-4.2 m, directions all round), only their heights follow the wind: the waves running with it
+ * 0.75-4.4 m, directions all round), only their heights follow the wind: the waves running with it
  * and near the fetch-limited peak wavelength of a small lake grow, the rest fade. Changing the wind
  * never shifts a wave's phase, so the surface does not jump.
  */
@@ -62,12 +63,17 @@ public:
 private:
     void Setup();
     void Rebuild(float Speed, float Yaw);
+    void BuildShoreMask();
     void ApplyRipple(float Speed);
 
     TWeakObjectPtr<UWaterBodyComponent> Lake;
     UPROPERTY() TObjectPtr<UGerstnerWaterWaves> Waves;
     UPROPERTY() TObjectPtr<ULakeWaveGenerator> Generator;
+    UPROPERTY() TObjectPtr<UTexture2D> ShoreMask;
+    FLinearColor ShoreUV = FLinearColor::Black;
     float SmoothWind = -1.0f, SmoothYaw = 0.0f;
+    float RippleWind = -1.0f;
+    FVector2D GustDrift = FVector2D::ZeroVector;
     float Built = -1.0f, BuiltYaw = 0.0f;
     float ShownRipple = -1.0f;
     FVector2D FineDrift = FVector2D::ZeroVector, MidDrift = FVector2D::ZeroVector;   // cm the fine ripple has drifted

@@ -3,6 +3,7 @@
 #include "LakeMap.h"
 #include "LakeWeather.h"
 #include "EngineUtils.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/GameStateBase.h"
 #include "WaterBodyLakeActor.h"
 #include "WaterBodyComponent.h"
@@ -13,8 +14,8 @@ namespace
 {
     // The longest stretch of open water the wind blows over (m): it limits how big the waves grow.
     constexpr float FetchM = 500.0f;
-    constexpr int32 WaveCount = 24;
-    constexpr float ShortestCm = 110.0f, LongestCm = 420.0f;
+    constexpr int32 WaveCount = 40;
+    constexpr float ShortestCm = 75.0f, LongestCm = 440.0f;
     // Short wind waves feel the bottom where the water is shallower than about half their length:
     // the engine fades them as 1 - exp(-2 depth / this).
     constexpr float WaveMaskDepthCm = 60.0f;
@@ -39,8 +40,9 @@ float ULakeWaveGenerator::PeakWavelength(float WindSpeed)
 
 float ULakeWaveGenerator::Ripple(float WindSpeed)
 {
-    // Cat's paws show at about 1 m/s; by a fresh breeze the whole lake is rippled.
-    return FMath::SmoothStep(0.6f, 5.0f, WindSpeed);
+    // Capillary ripples appear first, but reflections keep breaking up past 5 m/s.
+    return 0.32f * FMath::SmoothStep(0.55f, 3.5f, WindSpeed)
+         + 0.68f * FMath::SmoothStep(1.8f, 10.5f, WindSpeed);
 }
 
 void ULakeWaveGenerator::MakeWaves(float WindSpeed, float WindYaw, TArray<FGerstnerWave>& OutWaves)
@@ -52,11 +54,19 @@ void ULakeWaveGenerator::MakeWaves(float WindSpeed, float WindYaw, TArray<FGerst
     float Sum = 0;
     for (int32 I = 0; I < WaveCount; ++I)
     {
-        // Directions by the golden angle, wavelengths by the golden ratio: quasi-random and fixed.
-        const float Angle = FMath::DegreesToRadians(FMath::Fmod(I * 137.508f, 360.0f));
-        const float Length = ShortestCm * FMath::Pow(LongestCm / ShortestCm, FMath::Frac(I * 0.618034f + 0.31f));
+        // Stratify bearings, sample log wavelength independently. The old two golden
+        // increments were complements: adjacent bearings always had similar lengths.
+        const float Jitter = FMath::Frac(I * 0.41421356f + 0.23f);
+        const float Angle = (I + 0.7f * Jitter) * (2 * PI / WaveCount);
+        const float Band = FMath::Frac(I * 0.618034f + 0.31f);
+        const float Length = ShortestCm * FMath::Pow(LongestCm / ShortestCm, Band);
         const float Ahead = FMath::Max(0.0f, FMath::Cos(Angle - Wind));
-        Weights[I] = FMath::Exp(-FMath::Square(FMath::Loge(Length) - LogPeak) / (2 * 0.45f * 0.45f)) * Ahead * Ahead;
+        const float Offset = FMath::Loge(Length) - LogPeak;
+        // Short chop spreads further across the wind than the longer crests.
+        const float Along = Ahead * Ahead;
+        const float Spread = FMath::Lerp(Along, Along * Along, Band);
+        const float Width = Offset < 0 ? 0.59f : 0.37f;
+        Weights[I] = FMath::Exp(-0.5f * FMath::Square(Offset / Width)) * Spread;
         Sum += Weights[I];
         FGerstnerWave& W = OutWaves.AddDefaulted_GetRef();
         W.WaveLength = Length;
@@ -124,7 +134,32 @@ void ULakeWaves::Setup()
     Waves->RecomputeWaves(false);
     LakeActor->SetWaterWaves(Waves);
     Lake = Body;
+    if (!ShoreMask && GetWorld()->GetNetMode() != NM_DedicatedServer) BuildShoreMask();
     Built = -1.0f;
+}
+
+void ULakeWaves::BuildShoreMask()
+{
+    // One immutable footprint per lake. The shader can sample upwind as the
+    // direction changes without tracing from the player or uploading a grid per frame.
+    const FBox2D Bounds = LakeMap::LakeBounds().ExpandBy(600);
+    constexpr int32 Width = 512, Height = 256;
+    const FVector2D Size = Bounds.GetSize();
+    TArray64<uint8> Data;
+    Data.SetNumUninitialized(Width * Height);
+    for (int32 Y = 0; Y < Height; ++Y)
+        for (int32 X = 0; X < Width; ++X)
+        {
+            const FVector2D P = Bounds.Min + FVector2D((X + .5) / Width, (Y + .5) / Height) * Size;
+            Data[Y * Width + X] = FMath::RoundToInt(255.f * FMath::SmoothStep(-120.f, 120.f, LakeMap::ShoreDistance(P.X, P.Y)));
+        }
+    ShoreMask = UTexture2D::CreateTransient(Width, Height, PF_G8, NAME_None, Data);
+    if (!ShoreMask) return;
+    ShoreMask->SRGB = false;
+    ShoreMask->AddressX = ShoreMask->AddressY = TA_Clamp;
+    ShoreMask->Filter = TF_Bilinear;
+    ShoreMask->UpdateResource();
+    ShoreUV = FLinearColor(Bounds.Min.X, Bounds.Min.Y, 1.0 / Size.X, 1.0 / Size.Y);
 }
 
 void ULakeWaves::Rebuild(float Speed, float Yaw)
@@ -138,17 +173,18 @@ void ULakeWaves::Rebuild(float Speed, float Yaw)
 
 void ULakeWaves::ApplyRipple(float Speed)
 {
-    // The lake's fine ripple is M_VillageWater's (the engine's pans one normal map four ways at a
-    // fixed strength: a stamped pattern on a still lake, and running against the wind as much as
-    // with it). Only a faint slow swell of it is kept, the same in any wind: a mirror in a calm,
-    // and in a wind the waves themselves with nothing laid over them (a fine ripple on top of the
-    // waves looked unnatural). It drifts downwind; the drift is summed in Tick, so a change of
-    // wind turns its course without the pattern jumping.
     UWaterBodyComponent* Body = Lake.Get();
     UMaterialInstanceDynamic* Material = Body ? Body->GetWaterMaterialInstance() : nullptr;
     if (!Material) return;
     const float Ripple = ULakeWaveGenerator::Ripple(Speed);
-    Material->SetScalarParameterValue(TEXT("WindRipple"), 0.012f);
+    const float Course = FMath::DegreesToRadians(SmoothYaw);
+    Material->SetScalarParameterValue(TEXT("WindRipple"), Ripple);
+    Material->SetVectorParameterValue(TEXT("GustFlow"), FLinearColor(FMath::Cos(Course), FMath::Sin(Course), GustDrift.X, GustDrift.Y));
+    if (ShoreMask)
+    {
+        Material->SetTextureParameterValue(TEXT("WindShoreMask"), ShoreMask);
+        Material->SetVectorParameterValue(TEXT("WindShoreUV"), ShoreUV);
+    }
     Material->SetVectorParameterValue(TEXT("RippleDrift"), FLinearColor(FineDrift.X, FineDrift.Y, MidDrift.X, MidDrift.Y));
     ShownRipple = Ripple;
 }
@@ -178,25 +214,29 @@ void ULakeWaves::Tick(float DeltaTime)
     // Waves take time to build up and die down: follow the wind over several seconds.
     if (SmoothWind < 0)
     {
-        SmoothWind = Speed;
+        SmoothWind = RippleWind = Speed;
         SmoothYaw = Yaw;
     }
-    const float Blend = 1 - FMath::Exp(-DeltaTime / 6.0f);
+    // Short ripples feel the gust first. The longer waves carry on after it passes.
+    const float GustSpeed = Weather ? Weather->WindVelocity().Size() * .01f : Speed;
+    RippleWind += (GustSpeed - RippleWind) * (1 - FMath::Exp(-DeltaTime / 1.35f));
+    const float Blend = 1 - FMath::Exp(-DeltaTime / (Speed > SmoothWind ? 4.5f : 9.0f));
     SmoothWind += (Speed - SmoothWind) * Blend;
     SmoothYaw += FMath::FindDeltaAngleDegrees(SmoothYaw, Yaw) * Blend;
-    if (Built < 0 || (Now >= NextRebuild && (FMath::Abs(SmoothWind - Built) > 0.15f || FMath::Abs(FMath::FindDeltaAngleDegrees(BuiltYaw, SmoothYaw)) > 4.0f)))
+    if (Built < 0 || (Now >= NextRebuild && (FMath::Abs(SmoothWind - Built) > 0.06f || FMath::Abs(FMath::FindDeltaAngleDegrees(BuiltYaw, SmoothYaw)) > 1.5f)))
     {
         Rebuild(SmoothWind, SmoothYaw);
-        NextRebuild = Now + 1.0;
+        NextRebuild = Now + 0.25;
     }
     // The fine ripple runs downwind at about the pace of short wind waves, the two layers a little
     // apart in course and pace so that they never lock into one moving picture.
     {
-        const float Pace = FMath::Lerp(12.0f, 55.0f, ULakeWaveGenerator::Ripple(SmoothWind)) * DeltaTime;
+        const float Pace = FMath::Lerp(17.0f, 63.0f, ULakeWaveGenerator::Ripple(RippleWind)) * DeltaTime;
         const float Course = FMath::DegreesToRadians(SmoothYaw);
+        GustDrift += FVector2D(FMath::Cos(Course), FMath::Sin(Course)) * (RippleWind * 54.f * DeltaTime);
         FineDrift += FVector2D(FMath::Cos(Course - 0.14f), FMath::Sin(Course - 0.14f)) * Pace;
         MidDrift += FVector2D(FMath::Cos(Course + 0.3f), FMath::Sin(Course + 0.3f)) * Pace * 1.5f;
-        ApplyRipple(SmoothWind);
+        ApplyRipple(RippleWind);
     }
     if (Now >= NextLog)
     {

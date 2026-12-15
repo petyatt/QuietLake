@@ -581,6 +581,29 @@ bool FLakeWavesTest::RunTest(const FString& Parameters)
     for (int32 I = 0; bSameSet && I < Breeze.Num(); ++I)
         bSameSet = Breeze[I].WaveLength == Strong[I].WaveLength && Breeze[I].Direction.Equals(Strong[I].Direction);
     TestTrue(TEXT("A change of wind only changes the heights"), bSameSet);
+    TestTrue(TEXT("Capillary ripple vanishes in a calm"), ULakeWaveGenerator::Ripple(0) == 0);
+    for (const float Speed : {1.f, 3.f, 6.f, 9.f})
+        TestTrue(TEXT("Wind ripple grows through the preview range"),
+            ULakeWaveGenerator::Ripple(Speed) > ULakeWaveGenerator::Ripple(Speed - 1));
+    for (int32 Yaw = 0; Yaw < 360; Yaw += 15)
+    {
+        TArray<FGerstnerWave> Set;
+        ULakeWaveGenerator::MakeWaves(9, Yaw, Set);
+        const FVector Downwind = FRotator(0, Yaw, 0).Vector();
+        float Short = 0, Long = 0, Total = 0;
+        for (const auto& W : Set)
+        {
+            const float E = W.Amplitude * W.Amplitude;
+            Total += E;
+            if (FVector::DotProduct(W.Direction, Downwind) < 0.707) continue;
+            if (W.WaveLength < 140) Short += E;
+            if (W.WaveLength > 185) Long += E;
+        }
+        TestTrue(FString::Printf(TEXT("Short and long waves travel downwind at %d deg"), Yaw),
+            Short > Total * .05f && Long > Total * .05f);
+        TestTrue(TEXT("Turning the wind preserves energy"), FMath::IsNearlyEqual(
+            Energy(Set), ULakeWaveGenerator::SignificantHeight(9), .01f));
+    }
     // Most of the energy runs with the wind (towards +Y here); none against it.
     float With = 0, Against = 0;
     for (const FGerstnerWave& W : Strong)

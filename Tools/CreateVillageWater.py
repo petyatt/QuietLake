@@ -8,7 +8,8 @@ addition at the very end of its attribute chain, where these slopes are added to
   downwind. The engine's own fine ripple pans that map four ways at once and knows no wind, so the
   lake's instance turns it off (TuneVillageWater.py) and ULakeWaves drives this one: WindRipple
   (0 a mirror .. 1 a fresh wind) and RippleDrift (how far the two fine layers have drifted, cm;
-  summed on the CPU so that a change of wind never makes the pattern jump).
+  summed on the CPU so that a change of wind never makes the pattern jump). GustFlow carries
+  the wind direction and gust travel. WindShoreMask and WindShoreUV locate upwind banks.
 - raindrop impacts in world space, including water outside the interactive height field.
 With the defaults (black texture, zero window, no wind ripple) the water is the engine's. Then
 TuneVillageWater.py parents the MI_Village* instances to it.
@@ -26,6 +27,50 @@ FOLDER, NAME = '/Game/Water', 'M_VillageWater'
 # ripple window in cm; the height field fades out towards the window edge.
 RIPPLES = """
 float2 slope = -N.xy / max(N.z, 0.05);
+// Read progressively farther upwind. Once a bank blocks the wind, open water beyond
+// it contributes little. The shore mask is fixed in world space, including in coves.
+if (Amount > 0.001)
+{
+    float2 pos = (float2)P.xy;
+    float2 dir = Flow.xy;
+    float2 side = float2(-dir.y, dir.x);
+    float exposure = 1;
+    if (ShoreUV.z > 0)
+    {
+        float2 uv = (pos - ShoreUV.xy) * ShoreUV.zw;
+        float2 stepUV = dir * ShoreUV.zw;
+        float open = 1;
+        exposure = 0;
+        const float reach[7] = {180, 430, 850, 1550, 2700, 4600, 7900};
+        [unroll] for (int i=0; i<7; ++i)
+        {
+            open *= Texture2DSampleLevel(Shore, ShoreSampler, uv-stepUV*reach[i], 0).r;
+            exposure += open / 7.0;
+        }
+    }
+    // Two scales of travelling wind patches. Integrating travel rather than multiplying
+    // time by the instantaneous wind keeps the patches continuous through a turn.
+    float2 p = (pos - Flow.zw) * .001;
+    float a = sin(dot(p,float2(1.9,.81)) + 1.3*sin(dot(p,float2(-.62,1.23))));
+    float b = sin(dot(p,float2(-1.22,2.8)) + .9*sin(dot(p,float2(2.4,1.62))));
+    float patch = smoothstep(-.74,.81, .60*a + .40*b + .23*Amount);
+    float gust = lerp(.32,1.18,patch) * lerp(.14,1.0,exposure);
+    // Local shelter affects reflections. Keep Water's physical height and all
+    // near-field disturbances (added below) on the same surface as the float.
+    slope *= lerp(.62,1.0,exposure) * lerp(.91,1.04,patch);
+    float d = distance(P,C);
+    float nearFade = 1 - smoothstep(950, 3600, d);
+    float midFade = 1 - smoothstep(3100, 9600, d);
+    float2 fineUV = (pos - Drift.xy) / 128.0;
+    float2 midUV = (pos - Drift.zw) / 390.0;
+    float2 fine = Texture2DSample(Wind, WindSampler, fineUV).rg * 2 - 1;
+    // Rotate both sample coordinates and slopes to break up the shared texture.
+    float2 mid = Texture2DSample(Wind, WindSampler, float2(-midUV.y,midUV.x)+.37).rg * 2 - 1;
+    mid = float2(mid.y,-mid.x);
+    float2 broad = Texture2DSample(Wind, WindSampler, (pos-Drift.zw*1.47)/1130.0+.71).rg * 2 - 1;
+    float2 chop = fine * (.115*nearFade) + mid * (.10*midFade) + broad * .043;
+    slope += (dir*dot(chop,dir) + side*dot(chop,side)*.68) * gust * Amount;
+}
 if (RW.z > 0 && RW.w > 0)
 {
     float2 uv = (P.xy - RW.xy) / RW.z;
@@ -39,16 +84,6 @@ if (RW.z > 0 && RW.w > 0)
         float t = Texture2DSampleLevel(Rip, RipSampler, uv + float2(0, e), 0).r;
         slope += float2(r - l, t - b) / (2 * e * RW.z) * edge * Strength;
     }
-}
-// The wind's ripple: fine and middling near the viewer, a broad one that carries to the far bank
-// (the fine ones would only shimmer and show their tiling there).
-if (Amount > 0.001)
-{
-    float nearby = 1 - smoothstep(1500, 6000, distance(P, C));
-    float2 fine = Texture2DSample(Wind, WindSampler, (P.xy - Drift.xy) / 140.0).rg * 2 - 1;
-    float2 mid = Texture2DSample(Wind, WindSampler, (P.xy - Drift.zw) / 430.0 + 0.37).rg * 2 - 1;
-    float2 broad = Texture2DSample(Wind, WindSampler, (P.xy - Drift.zw * 1.6) / 2300.0 + 0.71).rg * 2 - 1;
-    slope += (fine * 0.10 * nearby + mid * 0.14 * lerp(0.4, 1.0, nearby) + broad * 0.12) * Amount;
 }
 // Each patch of water has its own impact times. A camera turn only changes which
 // patches are visible. Reject subpixel rings before their normals start to shimmer.
@@ -167,7 +202,7 @@ else:
 
 rings = next(e for e in lib.get_material_expressions(mat) if isinstance(e, unreal.MaterialExpressionCustom)
              and e.get_editor_property('description') == 'LakeRipples')
-for name in ('Rain', 'Seconds'):
+for name in ('Rain', 'Seconds', 'Flow', 'ShoreUV', 'Shore'):
     pins = list(rings.get_editor_property('inputs'))
     names = [str(pin.get_editor_property('input_name')) for pin in pins]
     if name in names:
@@ -176,10 +211,23 @@ for name in ('Rain', 'Seconds'):
     pin.set_editor_property('input_name', name)
     pins.append(pin)
     rings.set_editor_property('inputs', pins)
-    source = (node(mat, unreal.MaterialExpressionTime) if name == 'Seconds' else
-              node(mat, unreal.MaterialExpressionCollectionParameter,
-                   collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Rain'))
-    link(source, '', rings, name)
+    output = ''
+    if name == 'Seconds':
+        source = node(mat, unreal.MaterialExpressionTime)
+    elif name == 'Rain':
+        source = node(mat, unreal.MaterialExpressionCollectionParameter,
+                      collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Rain')
+    elif name == 'Shore':
+        source = node(mat, unreal.MaterialExpressionTextureObjectParameter, parameter_name='WindShoreMask',
+                      texture=unreal.load_asset('/Engine/EngineResources/Black'))
+    else:
+        source = node(mat, unreal.MaterialExpressionVectorParameter,
+                      parameter_name='GustFlow' if name == 'Flow' else 'WindShoreUV',
+                      default_value=unreal.LinearColor(1 if name == 'Flow' else 0, 0, 0, 0))
+        output = 'RGBA'
+    link(source, output, rings, name)
 rings.set_editor_property('code', RIPPLES)
-lib.recompile_material(mat)
+errors = lib.recompile_material(mat)
+assert not errors, errors
 assert unreal.EditorAssetLibrary.save_loaded_asset(mat), 'Cannot save ' + path
+unreal.log('QUIET_LAKE_WIND_SURFACE_READY')
