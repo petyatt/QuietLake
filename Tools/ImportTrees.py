@@ -47,6 +47,15 @@ def import_texture(path, name, srgb, normal=False):
     return tex
 
 
+def tree_material(name):
+    mat = assets.create_asset('M_' + name, DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property('two_sided', True)
+    # LakeVillage draws both bark and masked foliage through instanced Nanite meshes.
+    mat.set_editor_property('used_with_nanite', True)
+    mat.set_editor_property('used_with_instanced_static_meshes', True)
+    return mat
+
+
 def leaf_material(name):
     """Masked two-sided foliage: the leaf texture, light through the leaves, a gentle sway."""
     tex = import_texture(SOURCE / ('T_%sLeaf.png' % name), 'T_%sLeaf' % name, True)
@@ -55,8 +64,7 @@ def leaf_material(name):
     path = '%s/M_%sLeaves.M_%sLeaves' % (DIR, name, name)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         unreal.EditorAssetLibrary.delete_asset(path)
-    mat = assets.create_asset('M_%sLeaves' % name, DIR, unreal.Material, unreal.MaterialFactoryNew())
-    mat.set_editor_property('two_sided', True)
+    mat = tree_material(name + 'Leaves')
     mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
     mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
     s = node(mat, unreal.MaterialExpressionTextureSampleParameter2D, parameter_name='Leaf', texture=tex)
@@ -98,8 +106,7 @@ for name in ('Willow', 'Oak'):
     mat_path = '%s/M_%s.M_%s' % (DIR, name, name)
     if unreal.EditorAssetLibrary.does_asset_exist(mat_path):
         unreal.EditorAssetLibrary.delete_asset(mat_path)
-    mat = assets.create_asset('M_' + name, DIR, unreal.Material, unreal.MaterialFactoryNew())
-    mat.set_editor_property('two_sided', True)
+    mat = tree_material(name)
     bc = node(mat, unreal.MaterialExpressionTextureSampleParameter2D, parameter_name='BaseColour', texture=base)
     bc.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
     lib.connect_material_property(bc, 'RGB', unreal.MaterialProperty.MP_BASE_COLOR)

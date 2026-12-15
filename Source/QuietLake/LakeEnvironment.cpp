@@ -949,6 +949,12 @@ void ALakeEnvironment::BeginPlay()
             const FVector2D Bank = Start + Side * 450;
             View = (FVector(Bank, Ground(Bank) + 25) - Eye).Rotation();
         }
+        else if (SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase))
+        {
+            // View the instanced willow canopies against the lake from the village road.
+            Eye = FVector(-6800, 14300, LakeMap::SurfaceZ + 575);
+            View = FRotator(-10, -111, 0);
+        }
         else if (SceneView.Equals(TEXT("Pier"), ESearchCase::IgnoreCase))
         {
             Eye = FVector(Pier.Root + Pier.Dir * 600 + FVector2D(-Pier.Dir.Y, Pier.Dir.X) * 900, LakeMap::SurfaceZ + 240);
@@ -1126,7 +1132,8 @@ void ALakeEnvironment::BeginPlay()
                 Clear.Cloud = 0.3f; Clear.Fog = 0; Clear.Rain = 0; Clear.Wind = 0.1f; Clear.WindYaw = 40;
                 Weather->SetWeatherNow(Clear); Weather->SetHours(9.5f);
                 // The drake's green head and chestnut breast read in the afternoon sun, not against it.
-                if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase)) Weather->SetHours(15.0f);
+                if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase)
+                    || SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase)) Weather->SetHours(15.0f);
                 if (SceneView.Equals(TEXT("Mist"), ESearchCase::IgnoreCase)
                     || SceneView.Equals(TEXT("MistWind"), ESearchCase::IgnoreCase))
                 {
@@ -1157,7 +1164,8 @@ void ALakeEnvironment::BeginPlay()
                 if (PC->GetPawn()) PC->GetPawn()->SetActorHiddenInGame(true);
                 for (TActorIterator<ALakeRod> It(GetWorld()); It; ++It) It->SetActorHiddenInGame(true);
                 auto* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, View);
-                Cam->GetCameraComponent()->SetFieldOfView(60); PC->SetViewTarget(Cam);
+                Cam->GetCameraComponent()->SetFieldOfView(SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase) ? 88 : 60);
+                PC->SetViewTarget(Cam);
             }
         }, 0.2f, false);
         const FString WindSuffix = PreviewWind >= 0.0f ? FString::Printf(TEXT("_Wind%.2f"), PreviewWind) : FString();
