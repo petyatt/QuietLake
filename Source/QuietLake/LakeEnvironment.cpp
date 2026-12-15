@@ -937,7 +937,24 @@ void ALakeEnvironment::BeginPlay()
         const FVector2D Side(-StartFacing.Y, StartFacing.X);
         FVector Eye(Start - StartFacing * 250, Ground(Start - StartFacing * 250) + 170);
         FRotator View(-6, YawOf(StartFacing) + 25, 0);
-        if (SceneView.Equals(TEXT("Mist"), ESearchCase::IgnoreCase)
+        // Check reflections from the free camera, across the crests and down onto a light breeze.
+        const bool bWaterView = SceneView == TEXT("WaterClose") || SceneView == TEXT("WaterLine") || SceneView == TEXT("WaterFine");
+        if (bWaterView)
+        {
+            Eye = FVector(-4760, -21, LakeMap::SurfaceZ + 61);
+            View = FRotator(-16.6, -54, 0);
+            if (SceneView == TEXT("WaterLine"))
+            {
+                Eye.Z = LakeMap::SurfaceZ + 14;
+                View = FRotator(-8, -65, 0);
+            }
+            if (SceneView == TEXT("WaterFine"))
+            {
+                Eye.Z = LakeMap::SurfaceZ + 160;
+                View = FRotator(-28, -120, 0);
+            }
+        }
+        else if (SceneView.Equals(TEXT("Mist"), ESearchCase::IgnoreCase)
             || SceneView.Equals(TEXT("MistWind"), ESearchCase::IgnoreCase))
         {
             Eye.Z = FMath::Max(Eye.Z, LakeMap::SurfaceZ + 220);
@@ -1124,13 +1141,19 @@ void ALakeEnvironment::BeginPlay()
         FTimerHandle CameraTimer, CaptureTimer, ExitTimer;
         float PreviewWind = -1.0f;
         FParse::Value(FCommandLine::Get(), TEXT("SceneWind="), PreviewWind);
-        GetWorldTimerManager().SetTimer(CameraTimer, [this, Eye, View, SceneView, PreviewWind]() mutable
+        GetWorldTimerManager().SetTimer(CameraTimer, [this, Eye, View, SceneView, PreviewWind, bWaterView]() mutable
         {
             if (ALakeWeather* Weather = ALakeWeather::Get(GetWorld()))
             {
                 FLakeWeatherState Clear;
                 Clear.Cloud = 0.3f; Clear.Fog = 0; Clear.Rain = 0; Clear.Wind = 0.1f; Clear.WindYaw = 40;
-                Weather->SetWeatherNow(Clear); Weather->SetHours(9.5f);
+                if (bWaterView)
+                {
+                    Clear.Wind = SceneView == TEXT("WaterFine") ? .20f : .45f;
+                    Clear.WindYaw = 60;
+                }
+                Weather->SetWeatherNow(Clear);
+                Weather->SetHours(bWaterView ? 14.78f : 9.5f);
                 // The drake's green head and chestnut breast read in the afternoon sun, not against it.
                 if (SceneView.Equals(TEXT("Ducks"), ESearchCase::IgnoreCase)
                     || SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase)) Weather->SetHours(15.0f);
@@ -1165,6 +1188,8 @@ void ALakeEnvironment::BeginPlay()
                 for (TActorIterator<ALakeRod> It(GetWorld()); It; ++It) It->SetActorHiddenInGame(true);
                 auto* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, View);
                 Cam->GetCameraComponent()->SetFieldOfView(SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase) ? 88 : 60);
+                if (SceneView == TEXT("WaterClose")) Cam->GetCameraComponent()->SetFieldOfView(80);
+                if (SceneView == TEXT("WaterFine")) Cam->GetCameraComponent()->SetFieldOfView(48);
                 PC->SetViewTarget(Cam);
             }
         }, 0.2f, false);
@@ -1176,20 +1201,30 @@ void ALakeEnvironment::BeginPlay()
         float ShotGap = 3.0f;
         FParse::Value(FCommandLine::Get(), TEXT("SceneShotGap="), ShotGap);
         ShotGap = FMath::Max(ShotGap, 0.1f);
+        // Match the existing -WaveFrames -UseFixedTimeStep -FPS=24 motion check.
+        const bool bFrames = bWaterView && FParse::Param(FCommandLine::Get(), TEXT("WaveFrames"));
+        if (bFrames)
+        {
+            ShotCount = 96;
+            ShotGap = 1.0f / 24;
+        }
+        // Let the Gerstner spectrum settle after switching from the startup weather.
+        const float FirstShot = bWaterView ? 18.f : 8.f;
         for (int32 Shot = 0; Shot < ShotCount; ++Shot)
         {
-            const FString File = ShotCount > 1 ? FString::Printf(TEXT("%s_s%d.png"), *Base, Shot + 1) : Base + TEXT(".png");
+            const FString File = bFrames ? FString::Printf(TEXT("WaveFrames/%s_%03d.png"), *Base, Shot)
+                : ShotCount > 1 ? FString::Printf(TEXT("%s_s%d.png"), *Base, Shot + 1) : Base + TEXT(".png");
             FTimerHandle Capture;
             GetWorldTimerManager().SetTimer(Capture, [this, File]
             {
                 FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / File, false, false);
                 const float PreviewWindNow = ALakeWeather::Get(GetWorld()) ? ALakeWeather::Get(GetWorld())->Current().Wind : -1.0f;
                 UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_PREVIEW %s frame=%.1f ms wind=%.2f"), *File, FApp::GetDeltaTime() * 1000, PreviewWindNow);
-            }, 8.0f + Shot * ShotGap, false);
+            }, FirstShot + (Shot + (bFrames ? .5f : 0.f)) * ShotGap, false);
         }
         CaptureTimer.Invalidate();
         if (!FParse::Param(FCommandLine::Get(), TEXT("PreviewStay")))
-            GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, 8.0f + (ShotCount - 1) * ShotGap + 1.0f, false);
+            GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, FirstShot + (ShotCount - 1) * ShotGap + 1.0f, false);
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_CAMERA %s eye=%s view=%s"), *SceneView, *Eye.ToCompactString(), *View.ToCompactString());
     }
     // Reproducible visual check; only enabled by an explicit command-line switch.

@@ -4,9 +4,8 @@ A copy of /Water/Materials/WaterSurface/Water_Material (engine assets stay read 
 addition at the very end of its attribute chain, where these slopes are added to the Water normal:
 - the slope of the ALakeRipples height field (circles from the float and fish); Ripples /
   RippleWindow are set at run time by ALakeRipples;
-- the wind's fine ripple: the engine's tiling water normal map in three sizes, all drifting
-  downwind. The engine's own fine ripple pans that map four ways at once and knows no wind, so the
-  lake's instance turns it off (TuneVillageWater.py) and ULakeWaves drives this one: WindRipple
+- the wind's fine ripple: continuous, footprint-filtered slopes in world space. The lake's
+  instance turns off the stock panning normals (TuneVillageWater.py). ULakeWaves drives WindRipple
   (0 a mirror .. 1 a fresh wind) and RippleDrift (how far the two fine layers have drifted, cm;
   summed on the CPU so that a change of wind never makes the pattern jump). GustFlow carries
   the wind direction and gust travel. WindShoreMask and WindShoreUV locate upwind banks.
@@ -27,13 +26,13 @@ FOLDER, NAME = '/Game/Water', 'M_VillageWater'
 # ripple window in cm; the height field fades out towards the window edge.
 RIPPLES = """
 float2 slope = -N.xy / max(N.z, 0.05);
+float2 dx = ddx(P.xy), dy = ddy(P.xy);
 // Read progressively farther upwind. Once a bank blocks the wind, open water beyond
 // it contributes little. The shore mask is fixed in world space, including in coves.
 if (Amount > 0.001)
 {
     float2 pos = (float2)P.xy;
     float2 dir = Flow.xy;
-    float2 side = float2(-dir.y, dir.x);
     float exposure = 1;
     if (ShoreUV.z > 0)
     {
@@ -54,22 +53,43 @@ if (Amount > 0.001)
     float a = sin(dot(p,float2(1.9,.81)) + 1.3*sin(dot(p,float2(-.62,1.23))));
     float b = sin(dot(p,float2(-1.22,2.8)) + .9*sin(dot(p,float2(2.4,1.62))));
     float patch = smoothstep(-.74,.81, .60*a + .40*b + .23*Amount);
-    float gust = lerp(.32,1.18,patch) * lerp(.14,1.0,exposure);
+    float gust = lerp(.46,1.18,patch) * lerp(.14,1.0,exposure);
     // Local shelter affects reflections. Keep Water's physical height and all
     // near-field disturbances (added below) on the same surface as the float.
     slope *= lerp(.62,1.0,exposure) * lerp(.91,1.04,patch);
-    float d = distance(P,C);
-    float nearFade = 1 - smoothstep(950, 3600, d);
-    float midFade = 1 - smoothstep(3100, 9600, d);
-    float2 fineUV = (pos - Drift.xy) / 128.0;
-    float2 midUV = (pos - Drift.zw) / 390.0;
-    float2 fine = Texture2DSample(Wind, WindSampler, fineUV).rg * 2 - 1;
-    // Rotate both sample coordinates and slopes to break up the shared texture.
-    float2 mid = Texture2DSample(Wind, WindSampler, float2(-midUV.y,midUV.x)+.37).rg * 2 - 1;
-    mid = float2(mid.y,-mid.x);
-    float2 broad = Texture2DSample(Wind, WindSampler, (pos-Drift.zw*1.47)/1130.0+.71).rg * 2 - 1;
-    float2 chop = fine * (.115*nearFade) + mid * (.10*midFade) + broad * .043;
-    slope += (dir*dot(chop,dir) + side*dot(chop,side)*.68) * gust * Amount;
+    // At water level even individual compressed normal-map blocks were visible.
+    // Short crests have no UV grid. Fixed bearings keep the phases continuous
+    // when the wind turns, and the longer ripples bend the smaller ones.
+    float2 swell = pos - Drift.zw;
+    float2 bend = float2(sin(dot(swell,float2(.037,.021)) + .8*b),
+                         sin(dot(swell,float2(-.018,.049)) + .9*a));
+    float2 chop = 0, fine = 0;
+    [unroll] for (int j=0; j<12; ++j)
+    {
+        // Interleave wavelengths across a half-circle of fixed bearings.
+        float theta = j * (3.14159265/12) + .073;
+        float2 axis = float2(cos(theta), sin(theta));
+        float footprint = max(abs(dot(axis,dx)),abs(dot(axis,dy)));
+        float along = dot(axis,dir);
+        float w4 = along*along*along*along;
+        float band = frac(.618034*j + .13);
+        float k = 6.2831853 / (21 + 51*band);
+        float phase = dot(pos - Drift.zw*(.76+.48*band) + 7*bend, axis)*k + j*2.17;
+        float spread = lerp(w4,along*along,.45);
+        chop += axis * (cos(phase) * spread * (1 - smoothstep(.65,2.6,footprint*k)));
+
+        // Narrow, nearly parallel trains of 7–16 cm ripples. Suppress each
+        // train as soon as its projected spacing gets too small to resolve.
+        float shortBand = frac(.414214*j + .32);
+        float shortK = 6.2831853 / (7 + 9*shortBand);
+        float shortPhase = dot(pos - Drift.xy*(.86+.33*shortBand) + 2.2*bend, axis)*shortK + j*4.78;
+        float w8 = w4*w4;
+        fine += axis * (cos(shortPhase) * w8*w8*w8 * (1 - smoothstep(.57,2.35,footprint*shortK)));
+    }
+    // Fine ripples show first in a light breeze and collect on windward slopes.
+    float face = smoothstep(-.055,.065,dot(slope,dir));
+    float fineStrength = .027 * smoothstep(.015,.29,Amount) + .003 * Amount;
+    slope += gust * (.054*Amount*chop + fineStrength*lerp(.40,1.20,face)*fine);
 }
 if (RW.z > 0 && RW.w > 0)
 {
@@ -87,7 +107,7 @@ if (RW.z > 0 && RW.w > 0)
 }
 // Each patch of water has its own impact times. A camera turn only changes which
 // patches are visible. Reject subpixel rings before their normals start to shimmer.
-float footprint = max(length(ddx(P.xy)), length(ddy(P.xy)));
+float footprint = max(length(dx), length(dy));
 float visible = (1 - smoothstep(0.8, 3.5, footprint)) * (1 - smoothstep(1600, 3000, distance(C, P)));
 if (Rain > 0.003 && visible > 0)
 {
@@ -167,15 +187,13 @@ else:
     strength = node(mat, unreal.MaterialExpressionScalarParameter, parameter_name='LakeRippleStrength', default_value=1.0)
     position = node(mat, unreal.MaterialExpressionWorldPosition)
     camera = node(mat, unreal.MaterialExpressionCameraPositionWS)
-    wind = node(mat, unreal.MaterialExpressionTextureObject,
-                texture=unreal.load_asset('/Water/Textures/Normals/T_Water_TilingNormal_With_Height_02_Softened'))
     drift = node(mat, unreal.MaterialExpressionVectorParameter, parameter_name='RippleDrift',
                  default_value=unreal.LinearColor(0, 0, 0, 0))
     amount = node(mat, unreal.MaterialExpressionScalarParameter, parameter_name='WindRipple', default_value=0.0)
     custom = node(mat, unreal.MaterialExpressionCustom, code=RIPPLES, description='LakeRipples',
                   output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     inputs = [('N', normal, normal_out), ('P', position, ''), ('Rip', ripple, ''), ('RW', window, 'RGBA'), ('Strength', strength, ''),
-              ('C', camera, ''), ('Wind', wind, ''), ('Drift', drift, 'RGBA'), ('Amount', amount, '')]
+              ('C', camera, ''), ('Drift', drift, 'RGBA'), ('Amount', amount, '')]
     pins = []
     for n, _, _ in inputs:
         pin = unreal.CustomInput()
@@ -202,6 +220,10 @@ else:
 
 rings = next(e for e in lib.get_material_expressions(mat) if isinstance(e, unreal.MaterialExpressionCustom)
              and e.get_editor_property('description') == 'LakeRipples')
+pins = list(rings.get_editor_property('inputs'))
+if any(str(pin.get_editor_property('input_name')) == 'Wind' for pin in pins):
+    # Upgrade just the custom ripple node. Preserve the stock river graph.
+    rings.set_editor_property('inputs', [pin for pin in pins if str(pin.get_editor_property('input_name')) != 'Wind'])
 for name in ('Rain', 'Seconds', 'Flow', 'ShoreUV', 'Shore'):
     pins = list(rings.get_editor_property('inputs'))
     names = [str(pin.get_editor_property('input_name')) for pin in pins]
