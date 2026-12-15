@@ -2,6 +2,11 @@
 #include "LakeVillageFences.h"
 #include "LakeMap.h"
 #include "LakeWeather.h"
+#include "Animation/TransformProviderData.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
+#include "DynamicWindSkeletalData.h"
+#include "Engine/SkeletalMesh.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -46,9 +51,63 @@ void ALakeVillage::BeginPlay()
 {
     Super::BeginPlay();
     Build();
+    PlantWillow();
 #if !UE_BUILD_SHIPPING
     if (FParse::Param(FCommandLine::Get(), TEXT("VillagePreview"))) RunPreview();
 #endif
+}
+
+void ALakeVillage::PlantWillow()
+{
+    auto* Tree = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Plants/PV/Wind/SK_PV_Willow_A_Wind.SK_PV_Willow_A_Wind"));
+    auto* Wind = LoadObject<UTransformProviderData>(nullptr, TEXT("/Game/Plants/PV/Wind/DA_Wind_Willow.DA_Wind_Willow"));
+    if (!Tree || !Wind) return;
+
+    // Keep the bank planting random stream unchanged. Replace only the nearest old willow.
+    const FVector2D Site(-6906.34, 13018.97);
+    FVector2D Base = Site;
+    TInlineComponentArray<UHierarchicalInstancedStaticMeshComponent*> Groups(this);
+    for (auto* Group : Groups)
+    {
+        if (!Group->GetStaticMesh() || Group->GetStaticMesh()->GetName() != TEXT("SM_Willow")) continue;
+        int32 Index = INDEX_NONE;
+        double Best = FMath::Square(150.);
+        for (int32 I = 0; I < Group->GetInstanceCount(); ++I)
+        {
+            FTransform T;
+            if (!Group->GetInstanceTransform(I, T, true)) continue;
+            const FVector2D P(T.GetLocation());
+            const double D = FVector2D::DistSquared(P, Site);
+            if (D < Best)
+            {
+                Base = P;
+                Index = I;
+                Best = D;
+            }
+        }
+        if (Index != INDEX_NONE && !Group->RemoveInstance(Index)) return;
+        break;
+    }
+    WillowBase = FVector(Base, Ground(Base) - 8);
+    auto* Crown = NewObject<UInstancedSkinnedMeshComponent>(this);
+    Crown->SetupAttachment(RootComponent);
+    Crown->SetMobility(EComponentMobility::Movable);
+    Crown->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Crown->SetSkinnedAssetAndUpdate(Tree, false);
+    Crown->SetTransformProvider(Wind);
+    AddInstanceComponent(Crown);
+    Crown->RegisterComponent();
+    Crown->AddInstance(FTransform(FRotator(0, 36, 0), WillowBase, FVector(1.04,1.04,.74)), 0, true);
+
+    auto* Trunk = NewObject<UCapsuleComponent>(this);
+    Trunk->SetupAttachment(RootComponent);
+    Trunk->InitCapsuleSize(32, 114);
+    Trunk->SetRelativeLocation(WillowBase + FVector(0,0,98));
+    Trunk->SetCollisionProfileName(TEXT("BlockAll"));
+    AddInstanceComponent(Trunk);
+    Trunk->RegisterComponent();
+    UE_LOG(LogTemp, Display, TEXT("LAKE_WILLOW base %s bounds %s wind %d"), *WillowBase.ToString(),
+        *Tree->GetBounds().BoxExtent.ToString(), Tree->GetAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass()) != nullptr);
 }
 
 void ALakeVillage::Build()
@@ -423,14 +482,15 @@ void ALakeVillage::RunPreview()
     }, 1.0f, false);
     // Local inspection only. Leave the regular lakeside spawn and multiplayer starts alone.
     const bool bLogHouseShots = FParse::Param(FCommandLine::Get(), TEXT("LogHousePreview"));
+    const bool bWillowWalk = FParse::Param(FCommandLine::Get(), TEXT("WillowWalk"));
     const bool bVeranda = FParse::Param(FCommandLine::Get(), TEXT("VerandaHouse"));
     const bool bHip = FParse::Param(FCommandLine::Get(), TEXT("HipHouse"));
     const int32 HouseIndex = bHip ? 10 : bVeranda ? 1 : 0;
-    if ((bLogHouseShots || FParse::Param(FCommandLine::Get(), TEXT("LogHouseWalk")))
+    if ((bWillowWalk || bLogHouseShots || FParse::Param(FCommandLine::Get(), TEXT("LogHouseWalk")))
         && GetNetMode() == NM_Standalone)
     {
         FTimerHandle Walk;
-        GetWorldTimerManager().SetTimer(Walk, [this, bLogHouseShots, HouseIndex]
+        GetWorldTimerManager().SetTimer(Walk, [this, bLogHouseShots, HouseIndex, bWillowWalk]
         {
             APlayerController* PC = GetWorld()->GetFirstPlayerController();
             APawn* Fisher = PC ? PC->GetPawn() : nullptr;
@@ -448,14 +508,15 @@ void ALakeVillage::RunPreview()
                     }, 4.6f, false);
             }
             const auto& Lot = LakeMap::Village().Plots[HouseIndex];
-            const auto P = Lot.At(Lot.Front - 90, 0);
+            const auto P = bWillowWalk ? FVector2D(WillowBase) + FVector2D(310,850) : Lot.At(Lot.Front - 90, 0);
             float Radius, HalfHeight;
             Fisher->GetSimpleCollisionCylinder(Radius, HalfHeight);
-            const float Yaw = YawOf(-Lot.Facing);
+            const float Yaw = YawOf(bWillowWalk ? FVector2D(WillowBase) - P : -Lot.Facing);
             Fisher->SetActorLocationAndRotation(FVector(P, Ground(P) + HalfHeight + 15),
                 FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
             PC->SetControlRotation(FRotator(7, Yaw, 0));
-            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LOG_HOUSE walk start %s"), *Fisher->GetActorLocation().ToString());
+            UE_LOG(LogTemp, Display, TEXT("%s walk start %s"), bWillowWalk ? TEXT("LAKE_WILLOW") : TEXT("QUIET_LAKE_LOG_HOUSE"),
+                *Fisher->GetActorLocation().ToString());
         }, 0.7f, false);
         if (!bLogHouseShots) return;
     }
@@ -483,6 +544,18 @@ void ALakeVillage::RunPreview()
             FScreenshotRequest::RequestScreenshot(Output, false, false);
         }, At + 2.0f, false);
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("WillowPreview")))
+    {
+        const FVector Base = WillowBase;
+        Shot(TEXT("Willow_Lake.png"), Base + FVector(440, 985, 244), Base + FVector(0,0,321), 76, 6);
+        Shot(TEXT("Willow_Wind.png"), Base + FVector(440, 985, 244), Base + FVector(0,0,321), 76, 9);
+        Shot(TEXT("Willow_Bank.png"), Base + FVector(-990, 840, 172), Base + FVector(0,0,317), 69, 13);
+        Shot(TEXT("Willow_Leaves.png"), Base + FVector(370, 490, 180), Base + FVector(85,90,274), 58, 17);
+        Shot(TEXT("Willow_Water.png"), Base + FVector(-470,-1270,425), Base + FVector(0,0,308), 66, 21);
+        FTimerHandle Exit;
+        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, 26.f, false);
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("TimberFencePreview")))
     {
         // The reviewed fence line is quite a way out from the nominal plot fronts.

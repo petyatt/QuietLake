@@ -23,4 +23,6 @@ public:
 
 private:
     void Build();
+    void PlantWillow();
+    FVector WillowBase = FVector::ZeroVector;
 };
