@@ -86,6 +86,9 @@ namespace LakeMap
     /** The lakeside village. Positions and widths are in cm. */
     constexpr float VillageDoorHeight = 205.0f;
     constexpr int32 VillageCabinVariant = 9;
+    constexpr int32 VillageLogHouseVariant = 10;
+    constexpr int32 VillageVerandaVariant = 11;
+    constexpr int32 VillageHipHouseVariant = 12;
     struct FVillagePlot
     {
         FVector2D House;
@@ -100,6 +103,9 @@ namespace LakeMap
 
         bool IsShop() const { return HouseVariant == 0; }
         bool IsCabin() const { return HouseVariant == VillageCabinVariant; }
+        bool IsLogHouse() const { return HouseVariant == VillageLogHouseVariant; }
+        bool IsVerandaHouse() const { return HouseVariant == VillageVerandaVariant; }
+        bool IsHipHouse() const { return HouseVariant == VillageHipHouseVariant; }
         FVector2D Across() const { return FVector2D(-Facing.Y, Facing.X); }
         FVector2D At(float Along, float Side) const { return House + Facing * Along + Across() * Side; }
         FVector2D Local(const FVector2D& P) const

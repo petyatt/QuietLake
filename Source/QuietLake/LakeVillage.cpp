@@ -177,14 +177,18 @@ void ALakeVillage::Build()
         }
     };
     auto Building = [&](const TCHAR* Name, const FVector2D& P, float Yaw, const FVector& Scale,
-        const FVector2D* PorchFoot = nullptr, float FrontWall = 0.86f, UMaterialInterface* Material = nullptr)
+        const FVector2D* PorchFoot = nullptr, float FrontWall = 0.86f, UMaterialInterface* Material = nullptr,
+        FVector2D Foundation = FVector2D::ZeroVector)
     {
         auto* C = Group(VillageMesh(Name), true, Material);
         if (!C) return;
         const FBoxSphereBounds Bounds = C->GetStaticMesh()->GetBounds();
         const FVector Half = Bounds.BoxExtent * Scale;
-        const float Back = -0.88f * Half.Y, Front = FrontWall * Half.Y;
-        const float Across = 0.86f * Half.X;
+        // The log houses have measured foundations independent of the eaves and stairs.
+        const bool bMeasured = Foundation.X > 0;
+        const float Back = bMeasured ? -Foundation.Y * Scale.Y : -0.88f * Half.Y;
+        const float Front = bMeasured ? -Back : FrontWall * Half.Y;
+        const float Across = bMeasured ? Foundation.X * Scale.X : 0.86f * Half.X;
         auto World = [&](float X, float Y) { return P + FVector2D(X, Y).GetRotated(Yaw); };
         float Low = Ground(P), High = Low;
         for (float X : { -Across, 0.0f, Across })
@@ -195,10 +199,11 @@ void ALakeVillage::Build()
                 High = FMath::Max(High, Z);
             }
         // Put the lowest porch step at path grade; the downhill side gets a stone plinth.
-        const float Base = PorchFoot ? Ground(*PorchFoot) - 7.0f : Low - 4.0f;
+        const float Base = PorchFoot ? Ground(*PorchFoot) - (bMeasured ? 2.0f : 7.0f) : Low - 4.0f;
         C->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(P, Base), Scale), true);
         const float Top = Base + 14.0f;
-        if (Top - Low > 9.0f)
+        const double StoneBottom = Base + (Bounds.Origin.Z - Bounds.BoxExtent.Z) * Scale.Z;
+        if (Top - Low > 9.0f && !(bMeasured && StoneBottom < Base - 10 && StoneBottom <= Low - 2))
         {
             if (!Footings)
             {
@@ -289,11 +294,16 @@ void ALakeVillage::Build()
         const FVector2D F = Plot.Facing;
         const float Yaw = YawOf(F);
         auto At = [&](float Ahead, float Across) { return Plot.At(Ahead, Across); };
-        const FString Name = Plot.IsShop() ? TEXT("Shop") :
+        const FString Name = Plot.IsHipHouse() ? TEXT("LogHouse03") :
+            Plot.IsVerandaHouse() ? TEXT("LogHouse02") :
+            Plot.IsLogHouse() ? TEXT("LogHouse01") : Plot.IsShop() ? TEXT("Shop") :
             Plot.IsCabin() ? TEXT("Cabin") : FString::Printf(TEXT("House%02d"), Plot.HouseVariant);
         Building(*Name, Plot.House, Yaw - 90.0f, FVector(Plot.HouseScale), &Plot.PorchFoot,
             Plot.IsCabin() ? 0.86f : 0.47f,
-            I == WoodDetailPilotPlot && Plot.HouseVariant == 3 ? WoodDetail : nullptr);
+            I == WoodDetailPilotPlot && Plot.HouseVariant == 3 ? WoodDetail : nullptr,
+            Plot.IsHipHouse() ? FVector2D(423, 302) :
+            Plot.IsVerandaHouse() ? FVector2D(389, 320) :
+            Plot.IsLogHouse() ? FVector2D(390, 256) : FVector2D::ZeroVector);
         if (Plot.IsCabin())
         {
             Garden(Plot, I);
@@ -409,6 +419,44 @@ void ALakeVillage::RunPreview()
             Weather->SetHours(11.0f);
         }
     }, 1.0f, false);
+    // Local inspection only. Leave the regular lakeside spawn and multiplayer starts alone.
+    const bool bLogHouseShots = FParse::Param(FCommandLine::Get(), TEXT("LogHousePreview"));
+    const bool bVeranda = FParse::Param(FCommandLine::Get(), TEXT("VerandaHouse"));
+    const bool bHip = FParse::Param(FCommandLine::Get(), TEXT("HipHouse"));
+    const int32 HouseIndex = bHip ? 10 : bVeranda ? 1 : 0;
+    if ((bLogHouseShots || FParse::Param(FCommandLine::Get(), TEXT("LogHouseWalk")))
+        && GetNetMode() == NM_Standalone)
+    {
+        FTimerHandle Walk;
+        GetWorldTimerManager().SetTimer(Walk, [this, bLogHouseShots, HouseIndex]
+        {
+            APlayerController* PC = GetWorld()->GetFirstPlayerController();
+            APawn* Fisher = PC ? PC->GetPawn() : nullptr;
+            if (!Fisher) return;
+            if (bLogHouseShots)
+            {
+                // The rod case is a separate actor. Move the player and their gear
+                // back together once the first-person shot has been captured.
+                FTimerHandle ReturnToShore;
+                GetWorldTimerManager().SetTimer(ReturnToShore,
+                    [Player = TWeakObjectPtr<APawn>(Fisher), Start = Fisher->GetActorTransform()]
+                    {
+                        if (Player.IsValid())
+                            Player->SetActorTransform(Start, false, nullptr, ETeleportType::TeleportPhysics);
+                    }, 4.6f, false);
+            }
+            const auto& Lot = LakeMap::Village().Plots[HouseIndex];
+            const auto P = Lot.At(Lot.Front - 90, 0);
+            float Radius, HalfHeight;
+            Fisher->GetSimpleCollisionCylinder(Radius, HalfHeight);
+            const float Yaw = YawOf(-Lot.Facing);
+            Fisher->SetActorLocationAndRotation(FVector(P, Ground(P) + HalfHeight + 15),
+                FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
+            PC->SetControlRotation(FRotator(7, Yaw, 0));
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LOG_HOUSE walk start %s"), *Fisher->GetActorLocation().ToString());
+        }, 0.7f, false);
+        if (!bLogHouseShots) return;
+    }
     const auto Shot = [this](const TCHAR* File, const FVector& Eye, const FVector& Target, float Fov, float At)
     {
         FTimerHandle Position;
@@ -513,6 +561,99 @@ void ALakeVillage::RunPreview()
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LAKESIDE collision pier %d/3, buildings %d/%d"),
             DeckHits, BuildingHits, LakeMap::Village().Plots.Num());
     }, 3.0f, false);
+    if (bLogHouseShots)
+    {
+        const auto& House = V.Plots[HouseIndex];
+        const double Base = Ground(House.PorchFoot) - 2;
+        FTimerHandle Steps;
+        GetWorldTimerManager().SetTimer(Steps, [this, Base, HouseIndex, bVeranda, bHip]
+        {
+            const auto& Plot = LakeMap::Village().Plots[HouseIndex];
+            const float S = Plot.HouseScale;
+            int32 Hits = 0;
+            const int32 Count = (bHip || bVeranda) ? 3 : 4;
+            for (int32 I = 0; I < Count; ++I)
+            {
+                const auto P = bHip ? Plot.At((I == 2 ? 353.f : 449.4f - 29.f * I) * S, 244.f * S)
+                    : bVeranda ? Plot.At((401.5f - 28.2f * I) * S, -320.7f * S)
+                    : Plot.At((I == 3 ? 302.f : 419.2f - 27.6f * I) * S, 226 * S);
+                FHitResult Hit;
+                const double Z = Base + S * (bHip ? 21.75 * (I + 1) :
+                    bVeranda ? 20.1 * (I + 1) : I == 3 ? 68.4 : 16.95 * (I + 1));
+                if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(P, Z + 40), FVector(P, Z - 10), ECC_Pawn)
+                    && Hit.GetActor() == this && FMath::Abs(Hit.ImpactPoint.Z - Z) < 2.0) ++Hits;
+            }
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LOG_HOUSE porch floor hits %d/%d"), Hits, Count);
+            if (bHip)
+            {
+                int32 Samples = 0;
+                double Low = 1.e6, High = -1.e6;
+                for (int32 I = -8; I <= 8; ++I)
+                {
+                    if (I >= 3 && I <= 7) continue; // Porch and stairs
+                    const auto Point = Plot.At(319 * S, I * 50 * S);
+                    FHitResult Hit;
+                    if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Point, Base + 51), FVector(Point, Base - 90), ECC_Pawn))
+                    {
+                        ++Samples;
+                        Low = FMath::Min(Low, Hit.ImpactPoint.Z);
+                        High = FMath::Max(High, Hit.ImpactPoint.Z);
+                    }
+                }
+                UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LOG_HOUSE grade hits %d/12 spread %.1f cm, exposed stone %.1f..%.1f cm"),
+                    Samples, High - Low, Base + 54.8 * S - High, Base + 54.8 * S - Low);
+            }
+        }, 3.5f, false);
+        auto View = [&](const TCHAR* File, FVector Eye, FVector Aim, float Fov, float Time)
+        {
+            const FVector2D P = House.At(Eye.X, Eye.Y);
+            Shot(File, FVector(P, Ground(P) + Eye.Z), FVector(House.At(Aim.X, Aim.Y), Base + Aim.Z), Fov, Time);
+        };
+        FTimerHandle FirstPerson;
+        GetWorldTimerManager().SetTimer(FirstPerson, [bVeranda, bHip]
+        {
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() /
+                (bHip ? TEXT("HipHouse_Walk.png") : bVeranda ? TEXT("Veranda_Walk.png") : TEXT("LogHouse_Walk.png")), false, false);
+        }, 4.0f, false);
+        if (bHip)
+        {
+            View(TEXT("HipHouse_Street.png"), {1570,-604,228}, {0,0,295}, 59, 5);
+            View(TEXT("HipHouse_Yard.png"), {897,65,170}, {150,0,264}, 91, 9);
+            View(TEXT("HipHouse_Porch.png"), {811,360,167}, {345,246,184}, 69, 13);
+            View(TEXT("HipHouse_Window.png"), {580,-52,178}, {323,-111,204}, 74, 17);
+            View(TEXT("HipHouse_Above.png"), {1370,-1050,1130}, {0,0,190}, 68, 21);
+            View(TEXT("HipHouse_Rear.png"), {-1160,-598,210}, {-50,0,276}, 76, 25);
+            View(TEXT("HipHouse_Corner.png"), {1380,-932,474}, {20,0,269}, 59, 29);
+            View(TEXT("HipHouse_Roof.png"), {610,-179,655}, {148,2,468}, 56, 33);
+            View(TEXT("HipHouse_Rail.png"), {597,57,157}, {388,229,133}, 63, 37);
+            View(TEXT("HipHouse_Front.png"), {1120,-362,192}, {267,-12,272}, 70, 41);
+            View(TEXT("HipHouse_Sash.png"), {463,-18,164}, {312,-129,201}, 73, 45);
+            View(TEXT("HipHouse_Handle.png"), {373,256,177}, {316,296,172}, 59, 49);
+        }
+        else if (bVeranda)
+        {
+            View(TEXT("Veranda_Street.png"), {1500,-565,230}, {0,0,299}, 56, 5);
+            View(TEXT("Veranda_Yard.png"), {1040,-315,179}, {110,0,278}, 78, 9);
+            View(TEXT("Veranda_Porch.png"), {744,-454,169}, {340,-276,161}, 68, 13);
+            View(TEXT("Veranda_Window.png"), {602,-34,175}, {336,110,209}, 74, 17);
+            View(TEXT("Veranda_Above.png"), {1720,-286,1160}, {0,0,190}, 70, 21);
+            View(TEXT("Veranda_Rear.png"), {-1280,510,215}, {-60,0,287}, 75, 25);
+            View(TEXT("Veranda_Corner.png"), {1310,-845,493}, {60,0,282}, 61, 29);
+        }
+        else
+        {
+            View(TEXT("LogHouse_Street.png"), {1280,-375,185}, {0,0,260}, 65, 5);
+            View(TEXT("LogHouse_Yard.png"), {810,-240,177}, {65,0,249}, 87, 9);
+            View(TEXT("LogHouse_Porch.png"), {657,307,167}, {307,207,170}, 69, 13);
+            View(TEXT("LogHouse_Window.png"), {537,-132,184}, {252,-205,224}, 70, 17);
+            View(TEXT("LogHouse_Above.png"), {1570,855,802}, {0,0,190}, 66, 21);
+            View(TEXT("LogHouse_Rear.png"), {-811,205,183}, {-70,0,241}, 83, 25);
+            View(TEXT("LogHouse_Corner.png"), {1160,704,492}, {65,0,245}, 57, 29);
+        }
+        FTimerHandle Exit;
+        GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, bHip ? 53.0f : 33.0f, false);
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("VillageTexturePreview")))
     {
         const auto& Plot = V.Plots[0];
@@ -578,7 +719,7 @@ void ALakeVillage::RunPreview()
         const FVector2D Street = FirstHouse.At(1250, 120);
         Shot(TEXT("LakesideVillage_FisherScale.png"), FVector(Street, Ground(Street) + 175),
             FVector(FirstHouse.House, Ground(FirstHouse.House) + 300), 72, 20);
-        const FVector2D Landing = FirstHouse.At(282 * FirstHouse.HouseScale, 75 * FirstHouse.HouseScale);
+        const FVector2D Landing = FirstHouse.At(302 * FirstHouse.HouseScale, 226 * FirstHouse.HouseScale);
         ShowFisher(Landing, 23);
         const FVector2D SideEye = FirstHouse.At(620, 600);
         Shot(TEXT("LakesideVillage_FisherDoor.png"), FVector(SideEye, Ground(SideEye) + 180),

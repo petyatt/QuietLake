@@ -631,7 +631,16 @@ namespace
         H += 0.02f * Outside.Size() / 100 + 6.0f * S(0, 60000, Outside.Size()) * (0.5f + 0.5f * Fbm(P, 60000));
         // Never below the water level away from the lake (except in a stream's channel).
         if (!bChannel) H = FMath::Max(H, 0.15f * S(0, 3, L));
-        return SurfaceZ + H * 100;
+        const float Natural = SurfaceZ + H * 100;
+        // The stone course in the back lane sits on a level pad. Ease down under the
+        // porch to meet the existing path, and feather the perimeter into the yard.
+        static const auto* Hip = LakeMap::Village().Plots.FindByPredicate([](const auto& Plot) { return Plot.IsHipHouse(); });
+        if (!Hip || FVector2D::DistSquared(P, Hip->House) > FMath::Square(1150.0)) return Natural;
+        const FVector2D Local = Hip->Local(P);
+        const double Along = Local.X, Across = Local.Y;
+        const FVector2D OutsidePad(FMath::Max(0., FMath::Abs(Along) - 431.), FMath::Max(0., FMath::Abs(Across) - 552.));
+        const float Steps = S(365, 475, Along) * (1 - S(115, 265, FMath::Abs(Across - 244 * Hip->HouseScale)));
+        return FMath::Lerp(265.f - 17.f * Steps, Natural, S(0, 366, OutsidePad.Size()));
     }
 
     /** The ground on the same 1 m grid, built once: from the baked landscape where there is one. */
@@ -977,9 +986,13 @@ const FVillage& LakeMap::Village()
                 { 170,  800,  731, 275,  105, true  },
                 { 143,  950,  728, 465,  140, false },
                 { 163,  830,  666, 405,  125, false },
-                { 127,  470,  380, 225,  -70, false }  // Cabin
+                { 127,  470,  380, 225,  -70, false }, // Cabin
+                // The origin is under the ridge. Reserve the full front reach for the porch.
+                { 198,  870,  836, 419,  226, false }, // LogHouse01
+                { 193,  836,  830, 401.5f, -320.7f, false }, // LogHouse02, door on right
+                { 195,  932,  906, 449.4f, 244, false } // LogHouse03, open porch
             };
-            static_assert(UE_ARRAY_COUNT(Models) == VillageCabinVariant + 1);
+            static_assert(UE_ARRAY_COUNT(Models) == VillageHipHouseVariant + 1);
             const FHouseDimensions& Model = Models[Variant];
             const float Scale = VillageDoorHeight / Model.DoorHeight;
             const FVector2D HalfSize = FVector2D(Model.Depth, Model.Width) * (0.5f * Scale);
@@ -998,8 +1011,8 @@ const FVillage& LakeMap::Village()
             Walk.Add(Lot.PorchFoot);
             AddPath(Walk, Lot.IsShop() ? 230 : 145, false, 3);
         };
-        Plot(1, At(117.5f, 156), 0, 900, 880, 950);
-        Plot(2, At(59, 150), 0, 1130, 1140, 1700);
+        Plot(VillageLogHouseVariant, At(117.5f, 156), 0, 900, 880, 950);
+        Plot(VillageVerandaVariant, At(59, 150), 0, 1130, 1140, 1700);
         Plot(3, At(27, 120), 0, 1110, 1030, 1680);
         Plot(4, At(98, 119), 1, 1010, 840, 1280);
         Plot(5, At(79, 94.1f), 0, 1050, 870, 1240);
@@ -1008,7 +1021,7 @@ const FVillage& LakeMap::Village()
         Plot(8, At(132, 101), 1, 1100, 1050, 1700);
         Plot(4, At(145, 131), 1, 1030, 880, 1500);
         Plot(2, At(63, 67), 1, 1000, 860, 1050);
-        Plot(3, At(-54, 154), BackLane, 1200, 920, 1480);
+        Plot(VillageHipHouseVariant, At(-54, 154), BackLane, 1200, 920, 1480);
         Plot(0, At(-2, 118), 0, 900, 900, 1050);
         // The two new plots face the lane on the north side of the village.
         Plot(6, At(76, 208), BackLane, 1060, 920, 1200);

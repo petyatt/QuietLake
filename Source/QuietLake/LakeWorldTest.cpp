@@ -3,6 +3,80 @@
 #include "LakeBottom.h"
 #include "LakeVillageFences.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
+#include "PhysicsEngine/BodySetup.h"
+
+static bool VerifyLogHouse(FAutomationTestBase& Test, int32 Number);
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeLogHouseTest, "QuietLake.World.LogHouse01",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeLogHouseTest::RunTest(const FString& Parameters)
+{
+    return VerifyLogHouse(*this, 1);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeVerandaTest, "QuietLake.World.LogHouse02",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeVerandaTest::RunTest(const FString& Parameters)
+{
+    return VerifyLogHouse(*this, 2);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeHipHouseTest, "QuietLake.World.LogHouse03",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeHipHouseTest::RunTest(const FString& Parameters)
+{
+    return VerifyLogHouse(*this, 3);
+}
+
+static bool VerifyLogHouse(FAutomationTestBase& Test, int32 Number)
+{
+    const auto& Village = LakeMap::Village();
+    const bool bHip = Number == 3, bVeranda = Number == 2;
+    const int32 LotIndex = bHip ? 10 : bVeranda ? 1 : 0;
+    const int32 Variant = bHip ? LakeMap::VillageHipHouseVariant : bVeranda ? LakeMap::VillageVerandaVariant : LakeMap::VillageLogHouseVariant;
+    Test.TestEqual(TEXT("Keep all existing lots"), Village.Plots.Num(), 15);
+    if (!Test.TestTrue(TEXT("Correct plot"), Village.Plots.IsValidIndex(LotIndex) &&
+        Village.Plots[LotIndex].HouseVariant == Variant)) return false;
+    Test.TestEqual(TEXT("Only one replacement"), Village.Plots.FilterByPredicate(
+        [Variant](const auto& Lot) { return Lot.HouseVariant == Variant; }).Num(), 1);
+    const auto& Plot = Village.Plots[LotIndex];
+    if (bHip)
+    {
+        const float Grade = LakeMap::Ground(Plot.House.X, Plot.House.Y);
+        for (int32 I = -10; I <= 10; ++I)
+            for (float Sign : {-1.f, 1.f})
+                for (const auto& P : {Plot.At(Sign * 302 * Plot.HouseScale, I * 42.3 * Plot.HouseScale),
+                                      Plot.At(I * 30.2 * Plot.HouseScale, Sign * 423 * Plot.HouseScale)})
+                    Test.TestTrue(TEXT("Level grade at the stone foundation"), FMath::Abs(LakeMap::Ground(P.X,P.Y) - Grade) < 3.f);
+        const float Rise = Grade - LakeMap::Ground(Plot.PorchFoot.X, Plot.PorchFoot.Y);
+        Test.TestTrue(TEXT("Grade eases down to the lowest tread"), Rise > 10 && Rise < 20);
+    }
+    const auto Foot = bHip ? Plot.At(449.4 * Plot.HouseScale, 244 * Plot.HouseScale)
+        : bVeranda ? Plot.At(401.5 * Plot.HouseScale, -320.7 * Plot.HouseScale)
+        : Plot.At(419 * Plot.HouseScale, 226 * Plot.HouseScale);
+    Test.TestTrue(TEXT("Access path ends on the lowest tread"), Village.Paths.ContainsByPredicate(
+        [Foot](const auto& Path) { return !Path.bRoad && !Path.Line.IsEmpty() && Path.Line.Last().Equals(Foot, 1.); }));
+    const FString Asset = FString::Printf(TEXT("/Game/Village/Lakeside/SM_LogHouse%02d.SM_LogHouse%02d"), Number, Number);
+    UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Asset);
+    if (!Test.TestNotNull(TEXT("Log house mesh"), Mesh)) return false;
+    Test.TestTrue(TEXT("Simple collision for walls, roof and steps"), Mesh->GetBodySetup()
+        && Mesh->GetBodySetup()->AggGeom.ConvexElems.Num() == 12);
+    const auto* Render = Mesh->GetRenderData();
+    if (!Test.TestTrue(TEXT("Four render LODs"), Render && Render->LODResources.Num() == 4)) return false;
+    int32 Previous = 100000;
+    for (const auto& Resource : Render->LODResources)
+    {
+        const int32 Tris = Resource.GetNumTriangles();
+        Test.AddInfo(FString::Printf(TEXT("%s %d triangles, %d UVs, %d sections"), *Mesh->GetName(), Tris,
+            Resource.GetNumTexCoords(), Resource.Sections.Num()));
+        Test.TestTrue(TEXT("Progressively lighter geometry"), Tris > 0 && Tris < Previous);
+        Test.TestEqual(TEXT("Metric UV, colour and tile streams"), Resource.GetNumTexCoords(), 3);
+        Test.TestEqual(TEXT("Three atlas sections"), Resource.Sections.Num(), 3);
+        Previous = Tris;
+    }
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeVillageFencesTest, "QuietLake.World.VillageFences",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
