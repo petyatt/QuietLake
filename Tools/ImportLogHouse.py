@@ -97,6 +97,13 @@ log_styles = (1, 2, 3, 2, 3, 1, 3, 2, 1, 3, 2, 1, 2, 3)
 
 
 def scanned_materials(name):
+    if name.startswith('SM_Yard'):
+        # House scans occupy the same UV slots. Keep the sawn ends on yard logs.
+        paths = {'Cladding': 'M_LogScan01_Cladding'}
+        if name in ('SM_YardWell','SM_YardStack','SM_YardWoodshed'):
+            paths.update(Logs='M_LogScan03_Logs', Detail='M_YardCut')
+        return {k: assets.load_asset(scans+'/'+mat) for k,mat in paths.items()
+                if assets.does_asset_exist(scans+'/'+mat)}
     if not name.startswith('SM_LogHouse'):
         return {}
     n = int(name[-2:])

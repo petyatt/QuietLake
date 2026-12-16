@@ -1159,12 +1159,31 @@ void ALakeVillage::RunPreview()
             bRain ? 70.f : 29.f, false);
         return;
     }
-    if (FParse::Param(FCommandLine::Get(), TEXT("CourtyardPreview")))
+    const bool bWoodReview = FParse::Param(FCommandLine::Get(), TEXT("YardWoodPreview"));
+    if (bWoodReview || FParse::Param(FCommandLine::Get(), TEXT("CourtyardPreview")))
     {
         float Time = 5;
-        for (const auto& Lot : V.Plots)
+        const auto Items = PlanYards(V);
+        TSet<int32> SeenSheds;
+        for (int32 PlotIndex = 0; PlotIndex < V.Plots.Num(); ++PlotIndex)
         {
+            const auto& Lot = V.Plots[PlotIndex];
             if (Lot.IsShop()) continue;
+            if (bWoodReview)
+            {
+                const int32 Kind = PlotIndex % 4;
+                if (Lot.IsGardenHouse() || SeenSheds.Contains(Kind) ||
+                    Items.ContainsByPredicate([&](const auto& Item)
+                    { return Item.Kind == EYard::Barn && Item.House == Lot.HouseVariant; })) continue;
+                const auto P = Lot.Shed();
+                const double Range = Kind == 3 ? 331. : Kind == 1 ? 285. : 560.;
+                const FVector2D Eye = P + Lot.Facing*Range + Lot.Across()*(Kind == 1 ? 415. : 155.);
+                Shot(*FString::Printf(TEXT("YardShed_%d.png"),Kind+1),FVector(Eye,Ground(Eye)+190),
+                    FVector(P,Ground(P)+(Kind == 3 ? 88. : 122.)),68,Time);
+                Time += 3;
+                SeenSheds.Add(Kind);
+                continue;
+            }
             const int32 No = Lot.HouseVariant;
             const float Base = Ground(Lot.PorchFoot);
             auto View = [&](const TCHAR* Angle, double Along, double Across, double Height, double TargetZ, float Fov)
@@ -1178,7 +1197,7 @@ void ALakeVillage::RunPreview()
             View(TEXT("Front"), 1330, Side, 322, 263, No == 5 || No == 10 || No == 2 ? 65 : 60);
             View(TEXT("Back"), -1340, -680, 450, 219, 64);
         }
-        for (int32 Design = 1; Design <= 6; ++Design)
+        for (int32 Design = bWoodReview ? 0 : 1; Design <= (bWoodReview ? 7 : 6); ++Design)
         {
             const LakeVillageFences::FSpan* Best = nullptr;
             FVector2D Centre;
@@ -1187,6 +1206,14 @@ void ALakeVillage::RunPreview()
             {
                 FVector2D Home;
                 if (LakeVillageFences::Style(Span, Home) != Design) continue;
+                if (Design == 0)
+                {
+                    if (!Span.bStreetSide) continue;
+                    const auto* Shop = V.Plots.FindByPredicate([](const auto& Plot){return Plot.IsShop();});
+                    if (!Shop) continue;
+                    Home = Shop->House;
+                }
+                if (Design == 7 && !Span.bStreetSide) continue;
                 const double Len = FVector2D::Distance(Span.Start, Span.End);
                 if (Len > Score) { Score = Len; Best = &Span; Centre = Home; }
             }
@@ -1195,11 +1222,16 @@ void ALakeVillage::RunPreview()
             const FVector2D Dir = (Best->End - Best->Start).GetSafeNormal();
             const FVector2D Side(-Dir.Y, Dir.X);
             const FVector2D Eye = P + Side * (FVector2D::DotProduct(Side, Centre-P) > 0 ? -410. : 410.) + Dir*127;
+            if (bWoodReview && Design == 7)
+            {
+                const FVector2D NearEye = P + (Eye-P)*.285;
+                Shot(TEXT("YardGrain.png"),FVector(NearEye,Ground(NearEye)+115),FVector(P,Ground(P)+87),57,Time);
+                Time += 3;
+            }
             Shot(*FString::Printf(TEXT("YardFence_%d.png"), Design), FVector(Eye, Ground(Eye)+138),
                 FVector(P, Ground(P)+65), 67, Time);
             Time += 3;
         }
-        const auto Items = PlanYards(V);
         for (int32 Type = 0; Type < UE_ARRAY_COUNT(YardMeshes); ++Type)
         {
             const auto* Item = Items.FindByPredicate([Type](const auto& Entry) { return int32(Entry.Kind)==Type; });
@@ -1211,7 +1243,7 @@ void ALakeVillage::RunPreview()
                 FVector(Item->Centre, Item->Base+(Type==0 ? 150 : Type==2 || Type==3 ? 60 : Type==5 ? 142 : 121)), Type==4 ? 68 : 57, Time);
             Time += 3;
         }
-        Shot(TEXT("Courtyard_Overview.png"), FVector(3400,12050,29400), FVector(3400,12050,0), 69, Time);
+        if (!bWoodReview) Shot(TEXT("Courtyard_Overview.png"), FVector(3400,12050,29400), FVector(3400,12050,0), 69, Time);
         FTimerHandle Exit;
         GetWorldTimerManager().SetTimer(Exit, [] { FPlatformMisc::RequestExit(false); }, Time+4, false);
         return;

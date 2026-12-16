@@ -14,8 +14,8 @@ namespace
         return FVector(P, LakeMap::Ground(P.X, P.Y));
     }
 
-    // One render batch per straight run. The log house cladding atlas uses metric
-    // UV0, tint in UV1.rg / UV2.r and a tile selector in UV2.g (see ImportLogHouse.py).
+    // One render batch per run. The scan material reads grain UVs in UV0,
+    // tint in UV1.rg / UV2.r and the iron nail tag in UV2.g.
     struct FTimberMesh
     {
         TArray<FVector> Positions, Normals;
@@ -92,7 +92,8 @@ namespace
                         const FVector P = Point(K, Level);
                         // Project the cut onto the untrimmed face so grain stays straight.
                         const double V = Around + ((P - Point(I, 0)) | AlongEdge);
-                        Vertex(P, N, Z, Offset + FVector2D((P-Base) | Z, -V) / 146., Tint * Shade);
+                        // A full tile covers a rail. Sample a narrower swath across each board.
+                        Vertex(P, N, Z, Offset + FVector2D(((P-Base) | Z) / 290., -V / 138.), Tint * Shade);
                     }
                     const int32 A = Positions.Num() - 4;
                     if (A >= First) Indices.Append({A, A+2, A+1, A+1, A+2, A+3});
@@ -179,8 +180,10 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
     Blocks->ComponentTags.Add(TEXT("TimberFence"));
     Owner.AddInstanceComponent(Blocks);
     const bool bRender = Owner.GetNetMode() != NM_DedicatedServer;
-    auto* Wood = bRender ? LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Village/Lakeside/LogHouse01/M_LogHouse01_Cladding.M_LogHouse01_Cladding")) : nullptr;
+    auto* Silver = bRender ? LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Village/Lakeside/ScannedWood/M_LogScan02_Logs.M_LogScan02_Logs")) : nullptr;
+    auto* Brown = bRender ? LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Village/Lakeside/ScannedWood/M_LogScan03_Logs.M_LogScan03_Logs")) : nullptr;
     TSet<FVector2D> Posts;
     for (const FSpan& Span : Layout())
     {
@@ -189,6 +192,10 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
         if (!Design) continue;
         const bool bHip = Span.Homestead == EHomestead::Hip;
         const bool bVeranda = Span.Homestead == EHomestead::Veranda;
+        // Keep the choice stable across corners without consuming any construction RNG.
+        const bool bDark = Design == 3 || Design == 4 || bHip;
+        auto* Wood = bDark ? Brown : Silver;
+        if (!Wood) Wood = bDark ? Silver : Brown;
         // The plan stores undirected edges. Keep pickets on the street face at every bend.
         FVector2D A = Span.Start, B = Span.End;
         if (((B-A) ^ (House-A)) > 0) Swap(A,B);
@@ -202,7 +209,7 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
         auto Tone = [&]()
         {
             const double Grey = R.FRandRange(.25f, 1.f);
-            return FMath::Lerp(FVector(.95,.78,.62), FVector(.76,.94,1.1), Grey)
+            return FMath::Lerp(FVector(.95,.85,.74), FVector(.72,1.02,1.32), Grey)
                 * R.FRandRange(.54f,1.09f);
         };
         for (int32 I = 0; I <= Count; ++I)
