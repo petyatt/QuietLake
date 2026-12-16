@@ -17,6 +17,8 @@ PLANTS = ['Reed_A', 'Reed_B', 'Bulrush', 'Sedge_A', 'Sedge_B', 'Grass_A', 'Grass
           'LilyPads', 'LilyWhite', 'LilyNuphar']
 FOLDER = '/Game/Plants/Shore'
 only = [n for n in os.environ.get('QUIETLAKE_SHORE', '').split(',') if n]
+if '-VillageMeadowOnly' in unreal.SystemLibrary.get_command_line():
+    PLANTS = only = ['VillageDaisy','VillageCornflower','VillageButtercup','VillageClover','VillageFescue','VillageTimothy']
 grass = unreal.load_asset('/Game/Plants/M_GrassBlades')
 floating = unreal.load_asset('/Game/Plants/M_Plant')
 if not grass or not floating:
@@ -32,7 +34,15 @@ def lawn_material():
             raise RuntimeError('Could not create the lawn material')
     mat = unreal.load_asset(path)
     colour = lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR)
-    colour.set_editor_property('code', 'return C * 1.04 * lerp(0.88, 1.12, frac(sin(dot(O.xy, float2(12.9898, 78.233))) * 43758.5453)) * lerp(1.0, 0.72, Wt);')
+    # Mown village grass is lit with upright normals. Warm its sun-bleached tips in patches.
+    colour.set_editor_property('code', """
+float2 p = O.xy;
+float dry = saturate(0.46 + 0.27*sin(dot(p,float2(.008,.0051)))
+    + 0.21*sin(dot(p,float2(-.011,.017))) + 0.18*sin(dot(p,float2(.021,.009))));
+float tip = smoothstep(.22,.39,C.g);
+float3 tint = lerp(float3(.39,.365,.54),float3(.79,.55,.77), dry*(.45+.55*tip));
+return C * tint * lerp(1.0, .72, Wt);
+""")
     wind = lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     wind.set_editor_property('code', wind.get_editor_property('code').replace('lerp(3.0, 26.0, W)', 'lerp(0.9, 5.0, W)'))
     mat.set_editor_property('tangent_space_normal', False)
@@ -49,7 +59,12 @@ def lawn_material():
     return mat
 
 
-lawn = lawn_material() if not only or any(name.startswith('Lawn_') for name in only) else None
+if '-VillageLawnMaterialOnly' in unreal.SystemLibrary.get_command_line():
+    PLANTS = []
+    lawn = lawn_material()
+    unreal.log('VILLAGE_LAWN_UPDATED ' + lawn.get_path_name())
+else:
+    lawn = lawn_material() if not only or any(name.startswith('Lawn_') for name in only) else None
 
 for name in PLANTS:
     if only and name not in only:

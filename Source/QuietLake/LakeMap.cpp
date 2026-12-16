@@ -903,7 +903,7 @@ bool LakeMap::VillagePaved(const FVector2D& P, float PathMargin)
         const FVector2D Local = Plot.Local(P);
         if (FMath::Abs(Local.X) < Plot.HouseHalfSize.X && FMath::Abs(Local.Y) < Plot.HouseHalfSize.Y) return true;
         if (!Plot.IsShop() && Plot.Garden().ExpandBy(27).IsInside(Local)) return true;
-        if (!Plot.IsShop() && !Plot.IsCabin() && FVector2D::Distance(P, Plot.Shed()) < 190) return true;
+        if (!Plot.IsShop() && !Plot.IsGardenHouse() && FVector2D::Distance(P, Plot.Shed()) < 190) return true;
     }
     return false;
 }
@@ -975,32 +975,40 @@ const FVillage& LakeMap::Village()
             const FVector2D Street = StreetPoint(Road, House);
             const FVector2D Facing = (Street - House).GetSafeNormal();
             // Measurements on the unscaled meshes, in cm. Steps are in plot axes.
-            struct FHouseDimensions { float DoorHeight, Depth, Width, StepAlong, StepSide; bool bSideSteps; };
-            static constexpr FHouseDimensions Models[] = {
-                { 157,  950,  666, 460,    0, false }, // Shop
-                { 192,  813,  850, 285,  275, true  }, // House01
-                { 153, 1000,  690, 415,  265, true  },
-                { 135,  870,  716, 310,  280, true  },
-                { 173,  780,  687, 315,  220, true  },
-                { 142,  850, 1100, 415, -375, false },
-                { 170,  800,  731, 275,  105, true  },
-                { 143,  950,  728, 465,  140, false },
-                { 163,  830,  666, 405,  125, false },
-                { 127,  470,  380, 225,  -70, false }, // Cabin
-                // The origin is under the ridge. Reserve the full front reach for the porch.
-                { 198,  870,  836, 419,  226, false }, // LogHouse01
-                { 193,  836,  830, 401.5f, -320.7f, false }, // LogHouse02, door on right
-                { 195,  932,  906, 449.4f, 244, false } // LogHouse03, open porch
+            struct FHouseDimensions
+            {
+                float DoorHeight, Depth, Width, StepAlong, StepSide;
+                bool bSideSteps;
+                float StoneHalfWidth, StoneHalfDepth;
             };
-            static_assert(UE_ARRAY_COUNT(Models) == VillageHipHouseVariant + 1);
+            // Indexed by reference number. Stonework excludes eaves and the porch.
+            static constexpr FHouseDimensions Models[] = {
+                {157, 950, 666, 460, 0, false, 0, 0}, // Shop
+                {198, 870, 836, 419, 226, false, 390, 256},
+                {193, 836, 830, 401.5f, -320.7f, false, 389, 320},
+                {195, 932, 906, 449.4f, 244, false, 423, 302},
+                {198, 988, 840, 478.5f, -228, false, 390, 295}, // 4
+                {198, 972, 1020, 471, -129, false, 480, 288}, // 5
+                {198, 886, 880, 367.5f, 229.5f, true , 410, 310}, // 6
+                {198, 1048, 850, 508.5f, -234, false, 395, 325}, // 7
+                {198, 1024, 872, 496.5f, 246, false, 406, 313}, // 8
+                {198, 978, 796, 473.5f, -218, false, 368, 290}, // 9
+                {198, 1188, 736, 578.5f, -198, false, 338, 395}, // 10
+                {198, 1140, 844, 554.5f, 218, false, 392, 335}, // 11
+                {198, 992, 858, 480.5f, 0, false, 399, 297}, // 12
+                {198, 988, 836, 479, 224, false, 388, 296}, // 13
+                {198, 870, 836, 419, -226, false, 390, 256}
+            };
+            static_assert(UE_ARRAY_COUNT(Models) == VillageGardenHouseVariant + 1);
             const FHouseDimensions& Model = Models[Variant];
             const float Scale = VillageDoorHeight / Model.DoorHeight;
             const FVector2D HalfSize = FVector2D(Model.Depth, Model.Width) * (0.5f * Scale);
-            FVillagePlot& Lot = V.Plots.Add_GetRef({ House, Facing, Width, Front, Back, Variant, Scale, HalfSize, {} });
+            FVillagePlot& Lot = V.Plots.Add_GetRef({ House, Facing, Width, Front, Back, Variant, Scale, HalfSize,
+                FVector2D(Model.StoneHalfWidth, Model.StoneHalfDepth), {} });
             const float Along = Model.StepAlong * Scale, Side = Model.StepSide * Scale;
             Lot.PorchFoot = Lot.At(Along, Side);
             TArray<FVector2D> Walk = { Street, Lot.At(Front, 0) };
-            // These five staircases descend sideways behind a railing.
+            // House 06 has a side stair behind the porch railing.
             if (Model.bSideSteps)
             {
                 Walk.Add(Lot.At(HalfSize.X + 85, Side + 125));
@@ -1013,20 +1021,20 @@ const FVillage& LakeMap::Village()
         };
         Plot(VillageLogHouseVariant, At(117.5f, 156), 0, 900, 880, 950);
         Plot(VillageVerandaVariant, At(59, 150), 0, 1130, 1140, 1700);
-        Plot(3, At(27, 120), 0, 1110, 1030, 1680);
-        Plot(4, At(98, 119), 1, 1010, 840, 1280);
-        Plot(5, At(79, 94.1f), 0, 1050, 870, 1240);
-        Plot(6, At(5, 73), 0, 1050, 950, 1500);
-        Plot(7, At(132, 68), 1, 1050, 920, 1680);
-        Plot(8, At(132, 101), 1, 1100, 1050, 1700);
-        Plot(4, At(145, 131), 1, 1030, 880, 1500);
-        Plot(2, At(63, 67), 1, 1000, 860, 1050);
+        Plot(4, At(27, 120), 0, 1110, 1030, 1680);
+        Plot(5, At(98, 119), 1, 1010, 840, 1280);
+        Plot(6, At(79, 94.1f), 0, 1050, 870, 1240);
+        Plot(7, At(5, 73), 0, 1050, 950, 1500);
+        Plot(8, At(132, 68), 1, 1050, 920, 1680);
+        Plot(9, At(132, 101), 1, 1100, 1050, 1700);
+        Plot(10, At(145, 131), 1, 1030, 880, 1500);
+        Plot(11, At(63, 67), 1, 1000, 860, 1050);
         Plot(VillageHipHouseVariant, At(-54, 154), BackLane, 1200, 920, 1480);
         Plot(0, At(-2, 118), 0, 900, 900, 1050);
         // The two new plots face the lane on the north side of the village.
-        Plot(6, At(76, 208), BackLane, 1060, 920, 1200);
-        Plot(1, At(23.5f, 194), BackLane, 1120, 980, 1300);
-        Plot(VillageCabinVariant, At(-31.9f, 90.7f), 0, 850, 900, 1070);
+        Plot(12, At(76, 208), BackLane, 1060, 920, 1200);
+        Plot(13, At(23.5f, 194), BackLane, 1120, 980, 1300);
+        Plot(VillageGardenHouseVariant, At(-31.9f, 90.7f), 0, 850, 900, 1070);
         return V;
     }();
     return Instance;

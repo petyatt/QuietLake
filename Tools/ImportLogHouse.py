@@ -5,11 +5,12 @@ import unreal as u
 from pathlib import Path
 veranda='-VerandaHouse' in u.SystemLibrary.get_command_line()
 hipped='-HipHouse' in u.SystemLibrary.get_command_line()
-assert not (hipped and veranda)
-house='House03' if hipped else 'House02' if veranda else 'House01'
+garden='-GardenHouse' in u.SystemLibrary.get_command_line()
+assert sum((hipped,veranda,garden))<=1
+house='House14' if garden else 'House03' if hipped else 'House02' if veranda else 'House01'
 src=Path(__file__).resolve().parents[1]/'Saved'/house
 dst='/Game/Village/Lakeside'
-folder=dst+'/Log'+house
+folder=dst+'/Log'+('House01' if garden else house)
 tools=u.AssetToolsHelpers.get_asset_tools()
 assets=u.EditorAssetLibrary
 lib=u.MaterialEditingLibrary
@@ -90,10 +91,69 @@ return float3(xy,sqrt(saturate(1-dot(xy,xy))));
     assert assets.save_loaded_asset(mat,only_if_is_dirty=False)
     return mat
 
-def main():
-    geom_only='-HouseMeshOnly' in u.SystemLibrary.get_command_line()
-    mats={k:assets.load_asset(folder+'/M_Log'+house+'_'+k) if geom_only else make(k)
+scans = dst + '/ScannedWood'
+# Logs can vary independently. The cladding atlas must match each original roof.
+log_styles = (1, 2, 3, 2, 3, 1, 3, 2, 1, 3, 2, 1, 2, 3)
+
+
+def scanned_materials(name):
+    if not name.startswith('SM_LogHouse'):
+        return {}
+    n = int(name[-2:])
+    styles = {'Logs': log_styles[n-1], 'Cladding': n if n in (2,3) else 1}
+    result = {}
+    for key, style in styles.items():
+        path = f'{scans}/M_LogScan{style:02}_{key}'
+        if assets.does_asset_exist(path):
+            result[key] = assets.load_asset(path)
+            assert result[key], path
+    return result
+
+
+def import_scans():
+    global house, hipped, folder, src
+    root = src.parent / 'ScannedWood'
+    folder = scans
+    for i in (1,2,3):
+        src = root / f'House{i:02}'
+        house = f'Scan{i:02}'
+        hipped = i == 3
+        for key in ('Logs', 'Cladding'):
+            make(key)
+    # Validate every target before writing mesh assignments. No geometry reimport.
+    assignments = []
+    for i in range(1, len(log_styles)+1):
+        name = f'SM_LogHouse{i:02}'
+        mesh = assets.load_asset(dst+'/'+name)
+        mats = scanned_materials(name)
+        assert mesh and len(mats) == 2 and editor.get_num_uv_channels(mesh,0) == 3, name
+        slots = mesh.get_editor_property('static_materials')
+        keys = [str(s.get_editor_property('material_slot_name')) for s in slots]
+        assert 'Logs' in keys and 'Cladding' in keys, (name, keys)
+        for j, key in enumerate(keys):
+            if key in mats:
+                current = mesh.get_material(j).get_path_name()
+                assert current.startswith((dst+'/LogHouse', scans+'/')), current
+        assignments.append((mesh, keys, mats))
+    for mesh, keys, mats in assignments:
+        changed = False
+        for key, mat in mats.items():
+            slot = keys.index(key)
+            if mesh.get_material(slot) != mat:
+                mesh.set_material(slot, mat)
+                changed = True
+            assert mesh.get_material(slot) == mat
+        if changed:
+            assert assets.save_loaded_asset(mesh, only_if_is_dirty=False)
+        u.log(f'SCANNED_HOUSE {mesh.get_name()} {mats["Logs"].get_name()} {mats["Cladding"].get_name()}')
+
+
+def import_mesh(name,shared=False):
+    geom_only=shared or garden or '-HouseMeshOnly' in u.SystemLibrary.get_command_line()
+    base=dst+'/LogHouse01/M_LogHouse01_' if shared or garden else folder+'/M_Log'+house+'_'
+    mats={k:assets.load_asset(base+k) if geom_only else make(k)
           for k in ('Logs','Cladding','Detail')}
+    mats.update(scanned_materials(name))
     assert all(mats.values())
     opt=u.FbxImportUI()
     opt.import_mesh=True
@@ -104,9 +164,9 @@ def main():
         settings.set_editor_property(k,False)
     settings.set_editor_property('one_convex_hull_per_ucx',True)
     settings.set_editor_property('normal_import_method',u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
-    mesh=load('SM_Log'+house+'.fbx','SM_Log'+house,dst,opt)
+    mesh=load(name+'.fbx',name,dst,opt)
     materials=mesh.get_editor_property('static_materials')
-    assert len(materials)==3
+    assert 1<=len(materials)<=3 if shared else len(materials)==3
     for i,slot in enumerate(materials):
         key=str(slot.get_editor_property('material_slot_name'))
         u.log(f'LOG_HOUSE_SLOT {i} {key}')
@@ -116,13 +176,15 @@ def main():
     count=editor.get_convex_collision_count(mesh)
     b=mesh.get_bounds()
     u.log(f'LOG_HOUSE_BOUNDS {b.origin} +/- {b.box_extent}, convex {count}')
-    assert count==12
-    if hipped:
+    if shared:
+        assert count>0 and b.box_extent.z>25
+    elif hipped:
         assert 445<b.box_extent.x<465 and 390<b.box_extent.y<411 and 310<b.box_extent.z<324
     elif veranda:
         assert 405<b.box_extent.x<423 and 377<b.box_extent.y<397 and 323<b.box_extent.z<333
     else:
         assert 410<b.box_extent.x<425 and 280<b.box_extent.z<295
+    if not shared:assert count==12
     lod=u.StaticMeshReductionOptions()
     lod.set_editor_property('auto_compute_lod_screen_size',False)
     lod.set_editor_property('reduction_settings',[u.StaticMeshReductionSettings(percent_triangles=f,screen_size=z)
@@ -135,6 +197,23 @@ def main():
         assert mesh.get_num_vertices(i)>0
         u.log(f'LOG_HOUSE_LOD {i} vertices {mesh.get_num_vertices(i)}')
     assert assets.save_loaded_asset(mesh,only_if_is_dirty=False)
+    u.log('VILLAGE_IMPORTED '+name)
+
+def main():
+    global src
+    args=u.SystemLibrary.get_command_line()
+    if '-ScannedWood' in args:
+        import_scans()
+    elif '-VillageHouses' in args or '-VillageYards' in args:
+        src=src.parent/'VillageModels'
+        if '-VillageHouses' in args:
+            for n in range(4,14):
+                if '-HouseNumber=' not in args or ('-HouseNumber=%d'%n) in args.split():
+                    import_mesh('SM_LogHouse%02d'%n,True)
+        if '-VillageYards' in args:
+            for file in sorted(src.glob('SM_Yard*.fbx')):import_mesh(file.stem,True)
+    elif '-LawnOnly' not in args:
+        import_mesh('SM_Log'+house)
     if '-RefreshVillageLawn' in u.SystemLibrary.get_command_line():
         path='/Game/Biomes/T_VillageLawnCoverage'
         biomes=u.LakeBiomeLibrary

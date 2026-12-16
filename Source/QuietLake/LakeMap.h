@@ -85,10 +85,10 @@ namespace LakeMap
 
     /** The lakeside village. Positions and widths are in cm. */
     constexpr float VillageDoorHeight = 205.0f;
-    constexpr int32 VillageCabinVariant = 9;
-    constexpr int32 VillageLogHouseVariant = 10;
-    constexpr int32 VillageVerandaVariant = 11;
-    constexpr int32 VillageHipHouseVariant = 12;
+    constexpr int32 VillageGardenHouseVariant = 14;
+    constexpr int32 VillageLogHouseVariant = 1;
+    constexpr int32 VillageVerandaVariant = 2;
+    constexpr int32 VillageHipHouseVariant = 3;
     struct FVillagePlot
     {
         FVector2D House;
@@ -99,10 +99,11 @@ namespace LakeMap
         int32 HouseVariant; // Zero is the village shop.
         float HouseScale;
         FVector2D HouseHalfSize; // In plot axes (along, across), after scaling.
+        FVector2D Foundation; // Half-width, half-depth of the stone course, unscaled cm.
         FVector2D PorchFoot; // World XY at the lowest step.
 
         bool IsShop() const { return HouseVariant == 0; }
-        bool IsCabin() const { return HouseVariant == VillageCabinVariant; }
+        bool IsGardenHouse() const { return HouseVariant == VillageGardenHouseVariant; }
         bool IsLogHouse() const { return HouseVariant == VillageLogHouseVariant; }
         bool IsVerandaHouse() const { return HouseVariant == VillageVerandaVariant; }
         bool IsHipHouse() const { return HouseVariant == VillageHipHouseVariant; }

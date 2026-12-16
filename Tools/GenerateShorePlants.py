@@ -362,6 +362,72 @@ def lawn(seed, tint):
     return b
 
 
+def village_bloom(seed, species, count, height):
+    """Irregular stands with tilted heads, lanceolate leaves and height-weighted wind."""
+    rnd = random.Random(seed)
+    b = Builder(height * 1.13)
+    green, light = (.066, .159, .022), (.204, .309, .046)
+    for i in range(count):
+        yaw = rnd.uniform(0, math.tau)
+        root = horizontal(yaw) * (.32 * math.sqrt(rnd.random())) + Vector((0, 0, -.025))
+        h = height * rnd.uniform(.68, 1.14)
+        stalk = culm(b, root, h, yaw, rnd.uniform(.04, .31), .0021, green, light, segments=5)
+        for j in range(1, 4):
+            leaf(b, rnd, stalk[j], yaw+j*2.39, rnd.uniform(.045,.12), .009 if species!='Blue' else .005,
+                 38, 52, green, light, segments=3, twist=.7)
+        top = stalk[-1]
+        tilt = horizontal(rnd.uniform(0, math.tau))
+        axis = (Vector((0, 0, 1)) + tilt*rnd.uniform(.12,.89)).normalized()
+        u = axis.orthogonal().normalized()
+        v = axis.cross(u)
+        def radial(a):
+            return u * math.cos(a) + v * math.sin(a)
+
+        if species=='Clover':
+            for a in range(14):
+                t = a * 2.4
+                d = radial(t)
+                side = radial(t+math.pi/2) * .0048
+                p = top+d*.012*(1-a/22)+axis*(a*.0016)
+                c = mix((.49,.045,.147),(.98,.41,.59),a/15)
+                b.face([top,p-side,p+d*.004+axis*.01,p+side],c)
+            for j in (1,2):
+                for k in range(3):
+                    d = radial(k*math.tau/3 + yaw)
+                    side = axis.cross(d)*.011
+                    p = stalk[j]
+                    b.face([p,p+d*.018+side,p+d*.035+axis*.008,p+d*.018-side],light)
+            continue
+        petals, radius, width, lift, colour, centre = {
+            'Daisy': (17,.031,.0044,.001,(.98,.963,.86),(.98,.55,.012)),
+            'Blue': (11,.024,.0057,.012,(.095,.19,.93),(.043,.026,.22)),
+            'Gold': (5,.016,.008,.006,(.99,.68,.014),(.84,.34,.005)),
+        }[species]
+        size = rnd.uniform(.77,1.14)
+        for j in range(petals):
+            a = j*math.tau/petals+yaw
+            d = radial(a)*radius*size*rnd.uniform(.89,1.11)
+            s = radial(a+math.pi/2)*width*size
+            tip = top+d+axis*(lift+rnd.uniform(-.005,.005))
+            c = jitter(colour,rnd,.025)
+            b.face([top,top+d*.64-s,tip-s*.61,tip+axis*.001+d*.05,tip+s*.61,top+d*.64+s],c)
+            if species=='Blue':
+                for sign in (-1,1):
+                    b.face([top+d*.68,tip+s*(sign*.42),tip+d*.25+s*sign],c)
+        b.tube(top,axis,.005,radius*.29*size,centre,10)
+    return b
+
+
+VILLAGE_MEADOW = {
+    'VillageDaisy': lambda: village_bloom(106,'Daisy',10,.57),
+    'VillageCornflower': lambda: village_bloom(107,'Blue',11,.65),
+    'VillageButtercup': lambda: village_bloom(108,'Gold',15,.42),
+    'VillageClover': lambda: village_bloom(109,'Clover',12,.31),
+    'VillageFescue': lambda: grass(111,119,.39,.24,.56,(.047,.096,.013),(.28,.35,.073),heads=6),
+    'VillageTimothy': lambda: grass(112,97,.34,.44,.85,(.078,.109,.023),(.445,.41,.138),heads=4,spikes=11),
+}
+
+
 PLANTS = {
     'Reed_A': lambda: reed(21, 26, 0.45, 1.9, 2.7, 0.15),
     'Reed_B': lambda: reed(22, 34, 0.6, 2.2, 3.0, 0.2),
@@ -387,7 +453,9 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     only = [n for n in os.environ.get('QUIETLAKE_SHORE', '').split(',') if n]
-    for name, build in PLANTS.items():
+    import sys
+    plants = VILLAGE_MEADOW if '--village-meadow' in sys.argv else PLANTS
+    for name, build in plants.items():
         if only and name not in only:
             continue
         for o in list(bpy.context.scene.objects):

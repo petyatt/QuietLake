@@ -15,6 +15,8 @@ namespace LakeVillageFences
     };
 
     TConstArrayView<FSpan> Layout();
+    // Zero keeps the shop frontage. Styles 1–6 follow the fence reference sheet.
+    int32 Style(const FSpan& Span, FVector2D& House);
     void BuildTimberFences(AActor& Owner);
     bool IsNear(const FVector2D& Position, float Distance);
 }

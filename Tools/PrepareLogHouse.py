@@ -5,15 +5,33 @@ from pathlib import Path
 from collections import Counter
 from math import atan
 import bpy
+import sys
 from mathutils import Vector,Matrix
 
 house=Path(bpy.data.filepath).stem
 assert house in ('House01','House02','House03')
+garden='--garden-house' in sys.argv
+if garden:
+    assert house=='House01'
+    house='House14'
 veranda=house=='House02'
 hipped=house=='House03'
 out=Path(__file__).resolve().parents[1]/'Saved'/house
 out.mkdir(parents=True,exist_ok=True)
 name='SM_Log'+house
+if garden:
+    # Keep the House01 atlases. The face tint survives export in UV1 and UV2.
+    finish={'Pine':(.68,.77,.86), 'Rings':(.79,.86,.94),
+            'Slate':(.76,.81,.86), 'Paint':(1.28,1.51,.63),
+            'Ochre':(1.20,2.11,1.14), 'Timber':(.78,.84,.91)}
+    for mesh in bpy.data.meshes:
+        tint=mesh.attributes.get('Tint')
+        if not tint:continue
+        for f in mesh.polygons:
+            factor=finish.get(mesh.materials[f.material_index].name)
+            if factor:
+                c=tint.data[f.index].color
+                c[:3]=[x*y for x,y in zip(c,factor)]
 verts=[];faces=[];smooth=[];slots=[];uv0=[];rg=[];bt=[]
 surfaces=['Logs','Cladding','Detail']
 tiles={'Pine':(0,0),'Timber':(1,0),'Paint':(1,1),'Slate':(1,2),'Granite':(1,3),
@@ -123,7 +141,9 @@ for ob in work:
         if mat=='Glass':continue
         ids=[i+start for i in f.vertices]
         if 'венец' in ob.name and mat=='Gap':continue
-        push(ids,[tuple(uv[i].vector) for i in f.loop_indices],mat,tint.data[f.index].color,f.use_smooth)
+        # Avoid averaging the sheet edges into the upper face across long, decimated triangles.
+        smooth_face=f.use_smooth and not (garden and mat=='Slate')
+        push(ids,[tuple(uv[i].vector) for i in f.loop_indices],mat,tint.data[f.index].color,smooth_face)
 print('LOG_HOUSE_TRIANGLES',sum(stats.values()),stats,flush=True)
 if veranda:
     assert stats['Glass']==38
@@ -206,6 +226,11 @@ else:
                   [],[(2,1,0),(3,4,5),(0,1,4,3),(1,2,5,4),(2,0,3,5)])
     o=bpy.data.objects.new(label,m)
     bpy.context.scene.collection.objects.link(o);o.select_set(True)
+if garden:
+    # Mirror the baked model and all collision hulls together, keeping positive scale in UE.
+    for part in bpy.context.selected_objects:
+        part.data.transform(Matrix.Diagonal((-1,1,1,1)))
+        part.data.flip_normals()
 bpy.ops.export_scene.fbx(filepath=str(out/(name+'.fbx')),use_selection=True,object_types={'MESH'},
     axis_forward='-Y',axis_up='Z',bake_space_transform=True,bake_anim=False,mesh_smooth_type='FACE',path_mode='STRIP')
 print('LOG_HOUSE_READY',flush=True)

@@ -16,6 +16,9 @@ public:
     ALakeVillage();
     virtual void BeginPlay() override;
 
+    /** XY centres and clearance radii (cm) shared with the vegetation graph. */
+    static TArray<FVector> YardExclusions();
+
 #if !UE_BUILD_SHIPPING
     /** -VillagePreview: a handful of frames of the village for a review, then the game closes. */
     void RunPreview();

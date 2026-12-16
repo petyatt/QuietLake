@@ -43,7 +43,7 @@ namespace
             X = Y ^ Z;
             const double W = Width / 2, D = Depth / 2, B = FMath::Min(0.55, Depth * .13);
             // Matching outline on both faces lets a split cut through the end grain.
-            const bool bSplit = !bRail && Width > 9 && R.FRand() < .15f;
+            const bool bSplit = !bRail && Cut < 4 && Width > 9 && R.FRand() < .15f;
             const double Split = bSplit ? R.FRandRange(.22f,.78f) : .5;
             const double Notch = bSplit ? R.FRandRange(2.5f,8.f) : 0;
             const double Fractions[] = {0, Split-.052, Split, Split+.038, 1};
@@ -68,7 +68,9 @@ namespace
                 if (Level == 3)
                 {
                     H += Skew * Across / W;
-                    Across += FMath::Lerp(Left, -Right, U);
+                    const double InsetTop = Cut >= 7 ? W*.93 : FMath::Min(Cut, W*.76);
+                    Across += Cut >= 4 ? -Across*InsetTop/W :
+                        FMath::Clamp(FMath::Lerp(Left, -Right, U), -W*.78, W*.78);
                     if (bSplit && K == 3) H -= Notch;
                 }
                 return Base + X * Across + Y * Out + Z * H;
@@ -144,6 +146,26 @@ namespace
     };
 }
 
+int32 LakeVillageFences::Style(const FSpan& Span, FVector2D& House)
+{
+    const FVector2D Middle = (Span.Start+Span.End)*.5;
+    const LakeMap::FVillagePlot* Lot = nullptr;
+    double Best = TNumericLimits<double>::Max();
+    for (const auto& Candidate : LakeMap::Village().Plots)
+    {
+        if (Span.Homestead == EHomestead::Hip && !Candidate.IsHipHouse()) continue;
+        if (Span.Homestead == EHomestead::Log && !Candidate.IsLogHouse()) continue;
+        if (Span.Homestead == EHomestead::Veranda && !Candidate.IsVerandaHouse()) continue;
+        const double Distance = FVector2D::DistSquared(Candidate.House, Middle);
+        if (Distance < Best) { Best = Distance; Lot = &Candidate; }
+    }
+    if (!Lot || Lot->IsShop()) return 0;
+    House = Lot->House;
+    if (Span.Homestead != EHomestead::None) return 7;
+    constexpr int32 Fronts[] = {0,1,2,3,2,3,1,5,4,3,2,1,4,5,1};
+    return Span.bStreetSide ? Fronts[Lot->HouseVariant] : 6;
+}
+
 void LakeVillageFences::BuildTimberFences(AActor& Owner)
 {
     // Keep simple continuous blocking even between the rails, without cooking
@@ -162,23 +184,21 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
     TSet<FVector2D> Posts;
     for (const FSpan& Span : Layout())
     {
-        if (Span.Homestead == EHomestead::None) continue;
+        FVector2D House;
+        const int32 Design = Style(Span, House);
+        if (!Design) continue;
         const bool bHip = Span.Homestead == EHomestead::Hip;
         const bool bVeranda = Span.Homestead == EHomestead::Veranda;
-        const auto* Lot = LakeMap::Village().Plots.FindByPredicate([&](const auto& Plot)
-        {
-            return bHip ? Plot.IsHipHouse() : bVeranda ? Plot.IsVerandaHouse() : Plot.IsLogHouse();
-        });
-        if (!Lot) continue;
-
         // The plan stores undirected edges. Keep pickets on the street face at every bend.
         FVector2D A = Span.Start, B = Span.End;
-        if (((B-A) ^ (Lot->House-A)) > 0) Swap(A,B);
+        if (((B-A) ^ (House-A)) > 0) Swap(A,B);
         const FVector X((B-A).GetSafeNormal(), 0), Up = FVector::UpVector, Y = Up ^ X;
         const int32 Count = FMath::Max(1, FMath::RoundToInt((B-A).Size() / (bHip ? 258. : 233.)));
         FRandomStream R(HashCombineFast(GetTypeHash(A), GetTypeHash(B)));
         FTimberMesh Mesh;
-        const double Height = Span.bStreetSide ? (bHip ? 127. : bVeranda ? 113. : 120.) : 106.;
+        constexpr double Heights[] = {0,125,111,120,121,106,99};
+        const double Height = Design < 7 ? Heights[Design] :
+            Span.bStreetSide ? (bHip ? 127. : bVeranda ? 113. : 120.) : 106.;
         auto Tone = [&]()
         {
             const double Grey = R.FRandRange(.25f, 1.f);
@@ -206,6 +226,25 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
                 FVector(Delta.Size()/100., .20, (Height+8)/100.)));
             if (!Wood) continue;
 
+            if (Design == 4 || Design == 6)
+            {
+                const int32 Rails = Design == 4 ? 4 : 3;
+                const double Width = Design == 4 ? 20. : 11.;
+                for (int32 J = 0; J < Rails; ++J)
+                {
+                    const FVector Offset = Up*(Height*(.16 + .72*J/(Rails-1)) + R.FRandRange(-2,2)) + Y*3.8;
+                    Mesh.Timber(Start+Offset, End+Offset, Up, Width, 4.5, Tone()*(Design == 4 ? .67 : .93), R, 0, 0, true);
+                    for (const auto& Joint : {Start+X*3, End-X*3})
+                        Mesh.Nail(Joint+Offset+Y*2.3, X, Y, .97);
+                }
+                if (Delta.Size() > 85 && (Design == 4 || I%2 == 0))
+                {
+                    const double H = R.FRand() < .5f ? .16 : .88;
+                    Mesh.Timber(Start+X*7+Up*(H*Height)-Y, End-X*7+Up*((1.04-H)*Height)-Y,
+                        Up, 11, 4.8, Tone()*.74, R, 0, 0, true);
+                }
+                continue;
+            }
             const double Low = Height*.27 + R.FRandRange(-2,2);
             const double High = Height*.79 + R.FRandRange(-2,2);
             for (double Rail : {Low, High})
@@ -217,14 +256,16 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
             }
             if (!Span.bStreetSide) continue;
             const double Length = (Q-P).Size();
-            const int32 N = FMath::Max(1, FMath::RoundToInt(Length / (bHip ? 17.5 : bVeranda ? 13. : 15.)));
+            const double Spacing = Design == 1 ? 17. : Design == 2 ? 19. : Design == 3 ? 16. :
+                Design == 5 ? 12. : bHip ? 17.5 : bVeranda ? 13. : 15.;
+            const int32 N = FMath::Max(1, FMath::RoundToInt(Length / Spacing));
             const double Pitch = Length/N;
-            const double Sag = R.FRandRange(-1,5);
+            const double Sag = Design == 3 ? 16. : Design == 5 ? -17. : R.FRandRange(-1,5);
             for (int32 J = 0; J < N; ++J)
             {
                 const double T = (J+.5)/N;
-                const double Gap = R.FRandRange(2.3f,4.9f);
-                const double Width = FMath::Min(16., Pitch-Gap);
+                const double Gap = Design == 2 || Design == 3 ? R.FRandRange(5.f,7.f) : R.FRandRange(2.3f,4.9f);
+                const double Width = FMath::Clamp(Pitch-Gap, 3., 16.);
                 const double Depth = R.FRandRange(2.f,3.3f);
                 const double Lean = R.FRandRange(-1.8f,1.8f);
                 const double Wear = R.FRand() < .045 ? R.FRandRange(7,14) : 0;
@@ -232,9 +273,14 @@ void LakeVillageFences::BuildTimberFences(AActor& Owner)
                 const FVector Origin = FMath::Lerp(Start,End,T) + Y*(5.65+Depth*.5);
                 const FVector Base = OnGrade(FVector2D(Origin)) + Up*R.FRandRange(2,6) - X*Lean*.5;
                 const FVector Tip = Origin + Up*Top + X*Lean*.5;
-                const double Cut = bVeranda ? 2.5 : R.FRandRange(.2f,1.3f);
+                const double Cut = Design == 5 ? 7. : Design == 2 ? 4. : bVeranda ? 2.5 : R.FRandRange(.2f,1.3f);
                 const double Skew = R.FRandRange(-1,1) * (Wear ? 3.2 : 1.1);
-                Mesh.Timber(Base, Tip, X, Width, Depth, Tone(), R, Cut, Skew);
+                FVector Colour = Tone();
+                if (Design == 1) Colour *= FVector(1.05,1.35,1.55);
+                if (Design == 2) Colour *= FVector(.54,1.43,1.68);
+                if (Design == 3) Colour *= FVector(1.36,1.03,.67);
+                if (Design == 5) Colour *= FVector(3.20,3.65,3.48);
+                Mesh.Timber(Base, Tip, X, Width, Depth, Colour, R, Cut, Skew);
                 for (double Rail : {Low, High})
                     Mesh.Nail(Origin + Up*(Rail+R.FRandRange(-1,1)) + Y*(Depth*.5)
                         + X*R.FRandRange(-1.6f,1.6f), X, Y, .66);

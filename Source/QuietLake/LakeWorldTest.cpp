@@ -29,12 +29,21 @@ bool FLakeHipHouseTest::RunTest(const FString& Parameters)
     return VerifyLogHouse(*this, 3);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeGardenHouseTest, "QuietLake.World.LogHouse14",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeGardenHouseTest::RunTest(const FString& Parameters)
+{
+    return VerifyLogHouse(*this, 14);
+}
+
 static bool VerifyLogHouse(FAutomationTestBase& Test, int32 Number)
 {
     const auto& Village = LakeMap::Village();
     const bool bHip = Number == 3, bVeranda = Number == 2;
-    const int32 LotIndex = bHip ? 10 : bVeranda ? 1 : 0;
-    const int32 Variant = bHip ? LakeMap::VillageHipHouseVariant : bVeranda ? LakeMap::VillageVerandaVariant : LakeMap::VillageLogHouseVariant;
+    const bool bGarden = Number == 14;
+    const int32 LotIndex = bGarden ? 14 : bHip ? 10 : bVeranda ? 1 : 0;
+    const int32 Variant = bGarden ? LakeMap::VillageGardenHouseVariant : bHip ? LakeMap::VillageHipHouseVariant :
+        bVeranda ? LakeMap::VillageVerandaVariant : LakeMap::VillageLogHouseVariant;
     Test.TestEqual(TEXT("Keep all existing lots"), Village.Plots.Num(), 15);
     if (!Test.TestTrue(TEXT("Correct plot"), Village.Plots.IsValidIndex(LotIndex) &&
         Village.Plots[LotIndex].HouseVariant == Variant)) return false;
@@ -54,7 +63,7 @@ static bool VerifyLogHouse(FAutomationTestBase& Test, int32 Number)
     }
     const auto Foot = bHip ? Plot.At(449.4 * Plot.HouseScale, 244 * Plot.HouseScale)
         : bVeranda ? Plot.At(401.5 * Plot.HouseScale, -320.7 * Plot.HouseScale)
-        : Plot.At(419 * Plot.HouseScale, 226 * Plot.HouseScale);
+        : Plot.At(419 * Plot.HouseScale, (bGarden ? -226 : 226) * Plot.HouseScale);
     Test.TestTrue(TEXT("Access path ends on the lowest tread"), Village.Paths.ContainsByPredicate(
         [Foot](const auto& Path) { return !Path.bRoad && !Path.Line.IsEmpty() && Path.Line.Last().Equals(Foot, 1.); }));
     const FString Asset = FString::Printf(TEXT("/Game/Village/Lakeside/SM_LogHouse%02d.SM_LogHouse%02d"), Number, Number);
@@ -75,6 +84,35 @@ static bool VerifyLogHouse(FAutomationTestBase& Test, int32 Number)
         Test.TestEqual(TEXT("Three atlas sections"), Resource.Sections.Num(), 3);
         Previous = Tris;
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeVillageHousesTest, "QuietLake.World.LogHouseCollection",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeVillageHousesTest::RunTest(const FString& Parameters)
+{
+    const auto& Village = LakeMap::Village();
+    TSet<int32> Houses;
+    for (const auto& Lot : Village.Plots)
+    {
+        if (Lot.IsShop()) continue;
+        const int32 No = Lot.HouseVariant;
+        Houses.Add(No);
+        const FString Name = FString::Printf(TEXT("SM_LogHouse%02d"), No);
+        const FString Path = TEXT("/Game/Village/Lakeside/") + Name + TEXT(".") + Name;
+        const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+        if (!TestNotNull(Name, Mesh)) return false;
+        TestTrue(Name + TEXT(" has solid walls and steps"), Mesh->GetBodySetup() &&
+            Mesh->GetBodySetup()->AggGeom.ConvexElems.Num() >= 8);
+        TestTrue(Name + TEXT(" has four LODs"), Mesh->GetRenderData() && Mesh->GetRenderData()->LODResources.Num() == 4);
+        TestTrue(Name + TEXT(" path reaches stairs"), Village.Paths.ContainsByPredicate([&](const auto& P)
+        {
+            return !P.bRoad && !P.Line.IsEmpty() && P.Line.Last().Equals(Lot.PorchFoot, 1.);
+        }));
+        TestTrue(Name + TEXT(" foundation inside plot"), Lot.Foundation.X*Lot.HouseScale < Lot.HalfWidth &&
+            Lot.Foundation.Y*Lot.HouseScale < Lot.Back && Lot.Local(Lot.PorchFoot).X < Lot.Front);
+    }
+    TestEqual(TEXT("Fourteen distinct homes"), Houses.Num(), 14);
     return true;
 }
 

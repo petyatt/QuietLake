@@ -10,7 +10,7 @@ directory with NumPy and Pillow installed. This recreates the 23 external
 
 Run `LogHouse.cmd` to walk from the gate. `LogHouse.cmd shots` saves
 `Saved/LogHouse_*.png` and exits. The normal game still starts by the lake.
-Only plot zero uses `SM_LogHouse01`. The other House01 lot keeps its original stairs.
+Only plot zero uses `SM_LogHouse01`. The garden house shares its joinery.
 
 The source is `Design/House01_Blender/House01.blend` with its adjacent Textures folder.
 The exterior is static. Its origin is under the ridge and the front is +Y in Unreal.
@@ -33,7 +33,7 @@ is baked from the same scene. Twelve convex hulls handle player collision.
 
 `Veranda.cmd` starts at the second gate. `Veranda.cmd shots` captures the house
 to `Saved/Veranda_*.png` and traces all three steps. Only the second lot changes.
-The House02 on the other street still uses the original mesh and side entrance.
+This glazed veranda is unique to this lot.
 
 Follow the first plot workflow with `Design/House02_Blender/House02.blend`.
 Blender selects the house from the scene filename. Use
@@ -49,13 +49,41 @@ After a path or footprint change, build the editor first and add
 
 `HipHouse.cmd` starts at the gate on the back lane (plot index 10).
 `HipHouse.cmd shots` writes `Saved/HipHouse_*.png` and checks two steps and
-the landing. The original House03 wood material preview remains on plot index 2.
+the landing. Plot index 2 now uses LogHouse04.
 
 Run both Blender export scripts on `Design/House03_Blender/House03.blend`,
 then `python Tools/PackLogHouse.py House03`. Select `-HipHouse` when running
 ImportLogHouse.py, with `-RefreshVillageLawn` after changing the path or lot.
 Verify `QuietLake.World.LogHouse03`. The lowest step is 449.4 cm forward and
 244 cm left of the origin before scaling.
+
+## Garden plot • LogHouse14
+
+Plot index 14 uses a full log house with the porch on the right. Export
+`Design/House01_Blender/House01.blend` using `--python Tools/PrepareLogHouse.py -- --garden-house`.
+The export mirrors the collision hulls and geometry together and stores the
+new colours in the mesh. It reuses the three LogHouse01 materials.
+Run `ImportLogHouse.py` with `-GardenHouse` and add `-RefreshVillageLawn`
+if the footprint or path changed. Verify `QuietLake.World.LogHouse14`.
+Use `-VillagePreview -LogHousePreview -GardenHouse` in game mode to inspect
+the steps and save the street, yard, porch, overhead and rear views.
+
+## Houses 04–13 and yard items
+
+Run Blender in background on `Design/House01_Blender/House01.blend` with
+`--python Tools/BuildVillageHouses.py`, then separately with
+`--python Tools/BuildVillageYards.py`. The FBX files in `Saved/VillageModels`
+use the LogHouse01 atlases. Export house 14 separately as described above.
+Run the same editor import as for plot zero with `-VillageHouses -VillageYards`.
+To reimport just one house use e.g. `-VillageHouses -HouseNumber=7`.
+Use `-LawnOnly -RefreshVillageLawn` to rebuild the coverage map after path edits.
+
+Start the game on `/Game/Maps/Lake` with `-VillagePreview -CourtyardPreview`
+for both sides of every house, six fence styles, six yard objects and the overview.
+The reference plates live in `Design/VillageReview`. Use `-VillagePreview`
+with `-VillageLawnPreview` to check routes, yard collision and stairs 04–13,
+or with `-TimberFencePreview` to check fence runs and gates.
+Run `QuietLake.World.LogHouse` and `QuietLake.World.VillageFences` in automation.
 
 ## Other village assets
 
