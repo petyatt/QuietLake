@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Берега Тихого озера</title>
+<style>
+:root{--ink:#19372f;--muted:#55695d;--paper:#f6f5ee;--line:#d5d9cd;--forest:#174c3c;--ochre:#986626;--tint:#e8ebe0;--aside:clamp(244px,19vw,310px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+[hidden]{display:none!important}button,a{color:inherit;font:inherit;cursor:pointer}
+button{background:none;border:none;border-radius:7px;padding:0}
+button:hover{background:var(--tint)}button:focus-visible,a:focus-visible{outline:3px solid #bf893a;outline-offset:2px}
+header,.row,.controls,.caption,.title,.brand,.switch{display:flex;align-items:center}
+header{justify-content:space-between;padding:0 clamp(18px,2.6vw,60px);height:76px;border-bottom:1px solid var(--line);gap:16px}
+.brand{gap:16px;font:clamp(21px,2vw,32px)/1.15 Georgia,serif;letter-spacing:-.025em}
+.brand svg{width:60px}
+.switch{gap:3px;background:var(--tint);border-radius:9px;padding:4px;font-size:14px;font-weight:600}
+.switch button{padding:7px 16px}
+.switch [aria-pressed=true]{background:var(--forest);color:white}
+.layout{display:grid;grid-template-columns:var(--aside) 1fr;max-width:2440px;margin:auto}
+aside{border-right:1px solid var(--line);padding:20px 12px 0;height:calc(100dvh - 76px);display:flex;flex-direction:column}
+.eyebrow{text-transform:uppercase;font-size:11px;letter-spacing:.15em;font-weight:700;color:var(--muted)}
+#overview{padding:10px 12px;display:flex;align-items:center;gap:10px;margin:0 4px 12px;line-height:18px}
+#overview[aria-pressed=true]{color:var(--forest);background:#d8e4d7}
+nav{display:flex;flex-direction:column;gap:3px;overflow:auto;scrollbar-width:thin;scrollbar-color:#b4bdb0 transparent;padding:4px 4px 15px}
+nav button{display:flex;align-items:center;gap:11px;text-align:left;font-size:14px;font-weight:600;padding:7px;line-height:1.25}
+nav button img{width:clamp(62px,5.2vw,84px);aspect-ratio:16/10;object-fit:cover;border-radius:4px;flex:none}
+nav small{display:block;font-size:11px;color:var(--muted);letter-spacing:.09em;font-weight:500;margin-bottom:3px}
+nav button[aria-current=true]{background:var(--forest);color:white}
+nav button[aria-current=true] small{color:#d8e8da}
+main{min-width:0;padding:clamp(14px,2.4vh,32px) clamp(20px,2.65vw,60px) 20px}
+#detail{max-width:min(100%,max(780px,calc((100dvh - 280px) * 16 / 9)));margin:auto}
+.title{justify-content:space-between;margin:0 0 14px;gap:12px}
+h1,h2{margin:0;font:normal clamp(28px,2.6vw,46px)/1.14 Georgia,serif;letter-spacing:-.02em}
+h1 small{color:var(--ochre);font:500 .58em Georgia,serif;vertical-align:middle;letter-spacing:.04em;margin-right:14px}
+.controls{gap:8px;white-space:nowrap}
+.controls button{height:36px;width:36px;border-radius:50%;border:1px solid #b9c6bc;font:22px/1 "Segoe UI",sans-serif}
+#count{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);margin-right:6px}
+.row{gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.row button{padding:7px 13px;font-size:14px;font-weight:600;color:var(--muted)}
+.row [aria-pressed=true]{color:white;background:var(--forest)}
+#full{margin-left:auto;text-decoration:none;color:var(--forest);font-size:14px;padding:5px 0 5px 8px}
+#full:hover{text-decoration:underline}
+#frame{aspect-ratio:16/9;position:relative;overflow:hidden;isolation:isolate;border-radius:9px;background:#ced8cd;box-shadow:0 2px 8px #21392919;--split:50%}
+#frame img{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;user-select:none;pointer-events:none}
+#before{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#divider{position:absolute;inset:0 auto 0 var(--split);width:2px;background:white;box-shadow:0 0 4px #0008;transform:translateX(-1px)}
+#divider::before{content:"↔";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:white;box-shadow:0 2px 9px #0004;font:22px/42px Arial;text-align:center;width:42px;color:var(--ink)}
+#slider{position:absolute;inset:0;margin:0;opacity:0;width:100%;height:100%;cursor:ew-resize;touch-action:pan-y}
+#frame:focus-within{outline:3px solid #be934a;outline-offset:3px}
+.tag{position:absolute;top:14px;padding:6px 11px;border-radius:6px;letter-spacing:.02em;background:#10261ec9;color:white;font-size:13px}
+.tag.left{left:14px}.tag.right{right:14px}
+.caption{gap:15px;align-items:baseline;margin-top:14px}
+.caption div{color:var(--ochre);white-space:nowrap}
+.caption p{margin:0;max-width:84ch;color:#354b40;font-size:16px;line-height:1.52}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr));gap:22px 18px;margin:22px 0}
+#cards button{text-align:left;font:21px/1.2 Georgia,serif;padding-bottom:9px}
+#cards img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:7px;margin-bottom:8px}
+#cards small{color:var(--ochre);font:13px "Segoe UI";padding:0 10px}
+@media(min-width:981px) and (max-height:830px){
+header{height:60px}aside{height:calc(100dvh - 60px);padding-top:10px}
+main{padding-top:12px;padding-bottom:10px}.title{margin-bottom:6px}h1{font-size:29px}.row{margin-bottom:7px}
+#detail{max-width:min(100%,max(700px,calc((100dvh - 235px) * 16 / 9)))}.caption{margin-top:10px}.caption p{font-size:15px}
+}
+@media(max-width:980px){
+.layout{display:block}aside{display:flex;flex-direction:row;align-items:center;height:auto;border:0;padding:10px 10px 0}
+nav{flex-direction:row;padding:4px}nav button{flex:none;width:117px;padding:5px;display:block;text-align:center;font-size:12px}
+nav button img{width:100%;aspect-ratio:2.1;margin:0 auto 5px}nav small{display:none}
+#overview{margin:0;justify-content:center;flex-direction:column;font-size:10px;letter-spacing:.04em;gap:2px;padding:9px}
+main{padding:14px 16px 24px}.caption{display:block}.caption div{margin-bottom:5px}
+}
+@media(max-width:660px){
+header{padding:12px;flex-wrap:wrap;gap:9px;height:auto}.brand{gap:9px;font-size:23px}.brand svg{width:44px}
+.switch{font-size:12px}.switch button{padding:6px 12px}
+h1{font-size:24px}h1 small{display:none}.controls{gap:5px}.controls button{width:30px;height:30px}
+#count{font-size:12px;margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.row button{font-size:13px;padding:6px 2px;background:var(--tint)}
+.row [aria-pressed=true]{background:var(--forest)}#full{grid-column:1/-1;padding:4px 0 0;font-size:12px}
+.tag{font-size:11px;top:7px;padding:4px 7px}.tag.left{left:7px}.tag.right{right:7px}
+#divider::before{width:32px;line-height:32px}.caption p{font-size:15px}
+}
+</style>
+<header>
+ <div class="brand"><svg viewBox="0 0 66 42" fill="none" aria-hidden="true">
+ <circle cx="36" cy="17" r="11" fill="#e1ad59"/>
+ <path d="M0 22L11 17L19 20L25 17L38 22L51 16L66 22V25H0Z" fill="#315d4b"/>
+ <path d="M4 29H39M45 29H62M16 33H57M25 37H43" stroke="#315d4b" stroke-width="1.8" stroke-linecap="round"/>
+ <path d="M11 20V4M6 21L4 10M17 20L19 9" stroke="#315d4b" stroke-width="1.6"/><path d="M11 8V3M4 12L3 8M19 10L20 6" stroke="#315d4b" stroke-width="3" stroke-linecap="round"/>
+ </svg>Берега Тихого озера</div>
+ <div class="switch" role="group" aria-label="Выбор серии"><button id="new" aria-pressed="true">Осталось 18</button><button id="all" aria-pressed="false">Все 19</button></div>
+</header>
+<div class="layout">
+<aside>
+ <button id="overview" class="eyebrow" aria-pressed="false"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M0 0h7v7H0zM9 0h7v7H9zM0 9h7v7H0zM9 9h7v7H9z"/></svg>Обзор</button>
+ <nav id="spots" aria-label="Места ловли"></nav>
+</aside>
+<main>
+ <section id="gallery" hidden><h2 id="galleryName">Новые места</h2><div id="cards"></div></section>
+ <article id="detail">
+  <div class="title">
+   <h1 aria-live="polite"><small id="number"></small><span id="name"></span></h1>
+   <div class="controls"><span id="count"></span><button aria-label="Предыдущее место" title="Предыдущее место (←)" id="prev">←</button><button aria-label="Следующее место" title="Следующее место (→)" id="next">→</button></div>
+  </div>
+  <div class="row" role="group" aria-label="Режим просмотра">
+   <button data-view="Reference">Референс</button><button data-view="Compare">Сравнить</button><button data-view="Bank">Берег в игре</button><button data-view="Cast">С места рыбака</button>
+   <a id="visit" hidden style="color:var(--forest);font-weight:600;margin:0 .6em">Альбом места ↗</a>
+   <a id="full" target="_blank" rel="noopener">Открыть PNG ↗</a>
+  </div>
+  <div id="frame">
+    <img id="hero" alt="">
+    <div id="both" hidden>
+     <img id="before" alt="Исходный берег в игре">
+     <span class="tag left">В игре</span><span class="tag right">Референс</span>
+     <div id="divider"></div>
+     <input id="slider" aria-label="Доля игрового кадра слева" type="range" min="0" max="100" value="50">
+    </div>
+  </div>
+  <div class="caption"><div class="eyebrow" id="label"></div><p id="caption"></p></div>
+ </article>
+</main>
+</div>
+<script>
+const data=[{"i":1,"id":"01_Camp","name":"Лагерь","caption":"Палатка под деревом, бревенчатая лавка и дрова у очага. Между ними остаётся проход к настилу.","recent":false},{"i":2,"id":"02_Pier","name":"Мостки","caption":"У длинных мостков привязана старая лодка с вёслами. Она стоит у первых свай, оставляя дальний конец настила свободным.","recent":true},{"i":3,"id":"03_Alders","name":"Ольхи","caption":"У самой воды ольха расходится на несколько стволов. Из-под обнажённых корней видна тёмная земля, по другую сторону тропы густо растёт осока.","recent":true},{"i":4,"id":"04_Outflow","name":"Исток","caption":"Мелкая галька, папоротники и поваленная берёза слева отмечают направление к истоку. Само русло остаётся за краем игрового кадра.","recent":true},{"i":5,"id":"05_Pool","name":"Омут","caption":"Расколотый пень у воды, еловые лапы и папоротники. Узкая тропа выходит на сухую площадку.","recent":false},{"i":6,"id":"06_BirchRidge","name":"Берёзовая гряда","caption":"Три белых ствола слева отмечают начало тропы через берёзовую рощу. На освещённом склоне среди высокой травы рассыпаны ромашки.","recent":true},{"i":7,"id":"07_Ravine","name":"Овраг","caption":"Тропа выходит из тенистого оврага на сухой берег. Корни образуют ступени. В игре глубину ложбины можно подчеркнуть папоротниками и тенями.","recent":true},{"i":8,"id":"08_ClayBluff","name":"Под яром","caption":"За площадкой слева из-под дёрна проступает рыжая глина. Полоску обрыва можно сделать на существующем склоне, сохранив ровный подход к воде.","recent":true},{"i":9,"id":"09_NorthReach","name":"Северный плёс","caption":"Наклонённая берёзка стоит одна среди жёлтых лютиков. Через открытый луг к воде ведёт широкая примятая тропа.","recent":true},{"i":10,"id":"10_ForestBank","name":"Лесной берег","caption":"Под елями тропа огибает мшистый пень с грибами. У настила лежит короткое бревно. При переносе в игру грибы стоит сделать мельче.","recent":true},{"i":11,"id":"11_Sandbar","name":"Отмель","caption":"У деревенской дороги тропинка выходит на светлый песок со следами у самой воды. Кувшинки растут двумя группами по бокам от настила.","recent":true},{"i":12,"id":"12_Reach","name":"Плёс","caption":"Рядом с развилкой старого дерева стоит лавка из доски и двух чурбаков. Перед ней открытый берег, слева полоска клевера и ромашек.","recent":true},{"i":13,"id":"13_PineBluff","name":"Сосновый яр","caption":"Корни сосны обнажились над песком. На концепте уступ круче, чем в игре. Для переноса предлагаю подчеркнуть его песком и корнями, сохранив рельеф.","recent":false},{"i":14,"id":"14_Snags","name":"Коряжник","caption":"Справа упавшая берёза тянется над водой, рядом торчат старые сучья. Важно оставить коряги сбоку, чтобы рыбу можно было подвести к настилу.","recent":true},{"i":15,"id":"15_Headwaters","name":"Верховье","caption":"За узким проходом между зарослями рогоза видна лесная тропинка в утренней дымке. У воды цветут жёлтые ирисы и розовый дербенник.","recent":true},{"i":16,"id":"16_Bay","name":"Залив","caption":"Ива склоняется к кувшинкам слева. Справа растут рогоз и дербенник. Между зарослями остаётся окно для заброса.","recent":false},{"i":17,"id":"17_Meadow","name":"Луговая бровка","caption":"Вдоль тропы к настилу растут ромашки, васильки и клевер. За лугом видны знакомые избы и изгородь.","recent":false},{"i":18,"id":"18_ByRidge","name":"У гряды","caption":"От деревенской изгороди к воде спускается гряда плоских валунов. Ближе всех к воде лежит большой расколотый камень с розоватым сколом.","recent":true},{"i":19,"id":"19_VillageEdge","name":"За деревней","caption":"Под деревом у крайних огородов лежит перевёрнутая лодка с выцветшей синей краской. Вдоль покосившейся изгороди уходит узкая тропинка.","recent":true}];
+const $=id=>document.getElementById(id);
+const views=[...document.querySelectorAll('[data-view]')];
+const finished = new Set(['01_Camp']);
+const path=(p,kind='Reference')=>finished.has(p.id) && kind!=='Reference'
+ ? p.id+'/Game/'+(kind==='Bank'?'Camp':kind)+'.png' : p.id+'_'+kind+'.png';
+const setPressed=(b,v)=>b.setAttribute('aria-pressed',String(v));
+const digits=n=>String(n).padStart(2,'0');
+let place=data.find(s=>s.i===Number(location.hash.slice(1)))||data[0];
+let mode='Reference', recent=false, isGrid=false, subset=[];
+function item(s,grid){
+ const b=document.createElement('button'),img=new Image(),label=document.createElement('span'),num=document.createElement('small');
+ img.alt='';img.decoding='async';img.src=path(s);
+ num.textContent=digits(s.i);label.append(num,s.name,finished.has(s.id)?' ✓':'');b.append(img,label);b.dataset.id=s.id;
+ b.onclick=()=>{place=s;if(grid)mode='Reference';isGrid=false;render();};
+ return b;
+}
+function build(){
+ subset=data.filter(s=>!recent||!finished.has(s.id));
+ if(!subset.includes(place))place=subset[0];
+ setPressed($('new'),recent);setPressed($('all'),!recent);
+ $('spots').replaceChildren(...subset.map(s=>item(s,false)));
+ $('cards').replaceChildren(...subset.map(s=>item(s,true)));
+ $('galleryName').textContent=recent?'Ждут доработки':'Все места ловли';
+ render();
+}
+function render(){
+ $('gallery').hidden=!isGrid;$('detail').hidden=isGrid;setPressed($('overview'),isGrid);
+ const pos=subset.indexOf(place);
+ $('visit').hidden=!finished.has(place.id);
+ if (finished.has(place.id)) $('visit').href=place.id+'/Game/index.html';
+ [...$('spots').children].forEach((el,j)=>el.setAttribute('aria-current',String(!isGrid&&j===pos)));
+ if(isGrid){window.scrollTo(0,0);return}
+ $('spots').children[pos].scrollIntoView({block:'nearest',inline:'nearest'});
+ $('name').textContent=place.name;$('number').textContent=digits(place.i);
+ $('count').textContent=(pos+1)+' / '+subset.length;
+ document.title=place.name+' · Берега Тихого озера';
+ views.forEach(b=>setPressed(b,b.dataset.view===mode));
+ const compare=mode==='Compare',kind=compare?'Reference':mode;
+ const target=path(place,kind);
+ $('hero').src=target;$('hero').alt=place.name+' — '+views.find(b=>b.dataset.view===kind).textContent;
+ $('full').href=target;$('full').textContent=compare?'Референс PNG ↗':'Открыть PNG ↗';
+ $('both').hidden=!compare;if(compare)$('before').src=path(place,'Bank');
+ const info={
+  Reference:['Ориентиры',place.caption],
+  Compare:['Сравнение','Передвиньте ползунок. Слева берег в игре, справа замысел оформления. Контуры и ракурс могут слегка отличаться.'],
+  Bank:finished.has(place.id)?['В игре','Вид с воды после оформления лагеря. В альбоме места доступны старый кадр, проход к палатке и ночной костёр.']:['Кадр из игры','Вид с воды на берег до оформления. Этот кадр послужил основой для референса.'],
+  Cast:finished.has(place.id)?['В игре','Вид с места заброса. Проход к настилу свободен.']:['Кадр из игры',place.i===2?'Вид от входа на мостки вдоль настила. Лодку на референсе предлагаю привязать у берега, в стороне от места заброса.':'Вид на озеро с места ловли до оформления. По этому ракурсу можно сверить края зарослей и направление заброса.']
+ }[mode];
+ $('label').textContent=info[0];$('caption').textContent=info[1];
+}
+function move(delta){
+ place=subset[(subset.indexOf(place)+delta+subset.length)%subset.length];render();
+}
+$('overview').onclick=()=>{isGrid=!isGrid;render()};
+$('new').onclick=()=>{recent=true;build()};
+$('all').onclick=()=>{recent=false;build()};
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+views.forEach(b=>b.onclick=()=>{mode=b.dataset.view;render()});
+$('slider').oninput=e=>$('frame').style.setProperty('--split',e.target.value+'%');
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.key==='Escape'&&(isGrid||mode!=='Reference')){isGrid=false;mode='Reference';render();return}
+ if(isGrid||e.target===$('slider'))return;
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowLeft'?-1:1)}
+});
+build();
+</script>
+</html>

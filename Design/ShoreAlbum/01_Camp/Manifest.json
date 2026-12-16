@@ -1,0 +1,164 @@
+{
+  "assets": [
+    {
+      "name": "Tent",
+      "triangles": 62008,
+      "dimensions_cm": [
+        213.0,
+        240.0,
+        146.0
+      ],
+      "position_m": [
+        -2.1829566955566406,
+        6.421773910522461,
+        0.6399999856948853
+      ],
+      "yaw_deg": 42.0,
+      "Models/Tent.glb": "faee39937a7f41e2a2b4db3491f0ccb2a3bc240dce23a9823dbfb6585816452a"
+    },
+    {
+      "name": "Bench",
+      "triangles": 39300,
+      "dimensions_cm": [
+        160.0,
+        53.0,
+        49.0
+      ],
+      "position_m": [
+        -2.5299999713897705,
+        2.6700000762939453,
+        0.3529999852180481
+      ],
+      "yaw_deg": -8.0,
+      "Models/Bench.glb": "771aa923b468bb7f1ca0e53bf7f5919cf72f9be9940a1b81a4beb6fbb4938cb7"
+    },
+    {
+      "name": "FireRing",
+      "triangles": 55208,
+      "dimensions_cm": [
+        104.0,
+        101.0,
+        19.5
+      ],
+      "position_m": [
+        1.9700000286102295,
+        3.5199999809265137,
+        0.4230000078678131
+      ],
+      "yaw_deg": 180.0,
+      "Models/FireRing.glb": "825b96586be2e9396ef59446566f9c887ce760f6ad47cb8a73920e3e09302bd6"
+    },
+    {
+      "name": "Landing",
+      "triangles": 32882,
+      "dimensions_cm": [
+        129.0,
+        90.0,
+        12.7
+      ],
+      "position_m": [
+        0.0,
+        0.4350000023841858,
+        0.00800000037997961
+      ],
+      "yaw_deg": 0.0,
+      "Models/Landing.glb": "0a9289af9a5d6bc88e3ef1f7faaf1b94d94813213150698519f7a8b5f6a07553"
+    },
+    {
+      "name": "Firewood",
+      "triangles": 48082,
+      "dimensions_cm": [
+        53.0,
+        49.0,
+        34.0
+      ],
+      "position_m": [
+        2.6600000858306885,
+        2.690000057220459,
+        0.3569999933242798
+      ],
+      "yaw_deg": 32.0,
+      "Models/Firewood.glb": "91c7db923fd1229e8205d981feb06c463fbe8a7693e1690ab907518735d7be01"
+    },
+    {
+      "name": "Table",
+      "triangles": 28642,
+      "dimensions_cm": [
+        100.0,
+        57.0,
+        79.0
+      ],
+      "position_m": [
+        4.400000095367432,
+        3.4100000858306885,
+        0.40700000524520874
+      ],
+      "yaw_deg": 56.0,
+      "Models/Table.glb": "44dd7eec6859bf2d6d7a466c48fc29fbce439222e8875f59f48e213c46cefc1c"
+    },
+    {
+      "name": "Kettle",
+      "triangles": 31450,
+      "dimensions_cm": [
+        33.4,
+        27.6,
+        36.5
+      ],
+      "position_m": [
+        4.400097846984863,
+        3.428027629852295,
+        1.1837403774261475
+      ],
+      "yaw_deg": 8.0,
+      "Models/Kettle.glb": "eca76a9fffc4e4a84501c572f5ad53a5ca7fdcb8a90f7f691e5f0a653b2ff732"
+    },
+    {
+      "name": "Block",
+      "triangles": 24646,
+      "dimensions_cm": [
+        34.7,
+        32.5,
+        50.0
+      ],
+      "position_m": [
+        3.2300000190734863,
+        2.9800000190734863,
+        0.4009999930858612
+      ],
+      "yaw_deg": -15.0,
+      "Models/Block.glb": "a662a60626a34702b1e61397218878ae33773843bf9cd7505dd4cedfbadb2c40"
+    },
+    {
+      "name": "SeatLog",
+      "triangles": 32508,
+      "dimensions_cm": [
+        129.0,
+        55.0,
+        38.9
+      ],
+      "position_m": [
+        2.259999990463257,
+        5.760000228881836,
+        0.6610000133514404
+      ],
+      "yaw_deg": -9.0,
+      "Models/SeatLog.glb": "f4ea284a0ec3b2d44355d89e4061cbedcdfe4dcca7655f1a648d32d76bb22e94"
+    },
+    {
+      "name": "Bedroll",
+      "triangles": 28896,
+      "dimensions_cm": [
+        71.5,
+        164.0,
+        28.1
+      ],
+      "position_m": [
+        -2.1855320930480957,
+        6.3050761222839355,
+        0.6599999666213989
+      ],
+      "yaw_deg": 216.0,
+      "Models/Bedroll.glb": "bce10754ec06526ca4f5fe2d2c259b40c004e663eafeea4165f7ebd048c92e3e"
+    }
+  ]
+}
