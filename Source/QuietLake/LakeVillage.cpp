@@ -137,6 +137,12 @@ void ALakeVillage::BeginPlay()
     Super::BeginPlay();
     Build();
     PlantWillow();
+    BuildPowerLines();
+    if (GetNetMode() != NM_DedicatedServer)
+    {
+        UpdateLights();
+        GetWorldTimerManager().SetTimer(LightTimer, this, &ALakeVillage::UpdateLights, .5f, true);
+    }
 #if !UE_BUILD_SHIPPING
     if (FParse::Param(FCommandLine::Get(), TEXT("VillagePreview"))) RunPreview();
 #endif
@@ -564,6 +570,8 @@ void ALakeVillage::Build()
         const FString Name = Plot.IsShop() ? TEXT("Shop") : FString::Printf(TEXT("LogHouse%02d"), Plot.HouseVariant);
         Building(*Name, Plot.House, Yaw - 90.f, FVector(Plot.HouseScale), &Plot.PorchFoot,
             .47f, nullptr, Plot.Foundation);
+        if (!Plot.IsShop() && GetNetMode() != NM_DedicatedServer)
+            InstallWindows(Plot.HouseVariant, Group(VillageMesh(*Name), true));
         if (Plot.IsGardenHouse())
         {
             Garden(Plot, I);

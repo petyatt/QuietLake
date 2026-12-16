@@ -27,5 +27,13 @@ public:
 private:
     void Build();
     void PlantWillow();
+    void InstallWindows(int32 House, class UHierarchicalInstancedStaticMeshComponent* Mesh);
+    void BuildPowerLines();
+    void UpdateLights();
+    FTimerHandle LightTimer;
+    UPROPERTY() TMap<int32, TObjectPtr<class UMaterialInstanceDynamic>> Windows;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> LanternGlass;
+    UPROPERTY() TArray<TObjectPtr<class USpotLightComponent>> StreetLights;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> WireMaterial;
     FVector WillowBase = FVector::ZeroVector;
 };
