@@ -1,6 +1,7 @@
 """Materials for the dirt roads and footpaths (run as a UE Python commandlet after CreateWeatherAssets.py).
 
 The paths use strip UVs. Village streets carry signed lateral distance and half the wheel gauge in cm.
+M_VillageRoadSample - east lane photoscans only. Rebuild with -RoadScanSample.
 M_VillageRoad - variable camber and wheel tracks on village streets. Rebuild with -VillageRoadOnly.
 M_Road - a forest dirt road: two muddy wheel ruts, a strip of grass between them, trodden earth at
          the sides, ragged grassy edges. Ruts darken and shine when wet (MPC_Weather.Wetness).
@@ -108,14 +109,15 @@ return alpha > ign ? 1.0 : 0.0;""" % ragged, [('UV', uv), ('P', wp)], F1)
     unreal.EditorAssetLibrary.save_asset(path)
 
 
-def build_street(name):
+def build_street(name, sample=False):
     """Village-only surface. UV0 and RGB are set by ALakeVillage::Build."""
-    path = '/Game/Materials/' + name
+    folder = '/Game/Village/Lakeside/RoadScans' if sample else '/Game/Materials'
+    path = folder + '/' + name
     mat = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
     if mat:
         lib.delete_all_material_expressions(mat)
     else:
-        mat = assets.create_asset(name, '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
+        mat = assets.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
     wp = node(mat, unreal.MaterialExpressionWorldPosition)
     uv = node(mat, unreal.MaterialExpressionTextureCoordinate)
@@ -129,10 +131,10 @@ def build_street(name):
         'G': LAYERS['G'],
         'F': LAYERS['F'],
     }
-    for key, (folder, tex_id, tile) in layers.items():
+    for key, (layer_dir, tex_id, tile) in layers.items():
         coords = custom(mat, 'return P.xy / %.1f;' % tile, [('P', wp)], unreal.CustomMaterialOutputType.CMOT_FLOAT2)
         for suffix in ('B', 'N'):
-            tex = unreal.load_asset('%sT_%s_4K_%s' % (folder, tex_id, suffix))
+            tex = unreal.load_asset('%sT_%s_4K_%s' % (layer_dir, tex_id, suffix))
             if not tex:
                 raise RuntimeError('Missing texture ' + tex_id + suffix)
             t = node(mat, unreal.MaterialExpressionTextureSample, texture=tex, sampler_type=sampler_for(tex))
@@ -201,6 +203,12 @@ return lerp(.88+.08*N.z,.31,water);""", [('W',weights),('N',noise),('Wt',wet)], 
     opacity = custom(mat, """
 float border=.888+(N.y-.5)*.14+(N.z-.5)*.105+(N.w-.5)*.11+clamp(G.g-.22,-.16,.16)*.36;
 return V.b<border ? 1.0 : 0.0;""", [('V',vertex),('N',noise),('G',samples['GB'])], F1)
+    if sample:
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from RoadScans import add_scans
+        colour, normal, rough = add_scans(mat, folder, node, custom, connect, wp, uv, vertex,
+                                          wet, noise, weights, colour, normal, rough)
     for src, prop in ((colour, unreal.MaterialProperty.MP_BASE_COLOR), (normal, unreal.MaterialProperty.MP_NORMAL),
                       (rough, unreal.MaterialProperty.MP_ROUGHNESS), (opacity, unreal.MaterialProperty.MP_OPACITY_MASK),
                       (node(mat, unreal.MaterialExpressionConstant, r=.27), unreal.MaterialProperty.MP_SPECULAR)):
@@ -244,7 +252,9 @@ return float3(0.165, 0.102, 0.057) * (0.48 + 2.0 * grain) * lerp(0.67, 1.15, rid
         raise RuntimeError('Cannot save ' + name)
 
 
-if '-VillageRoadOnly' in unreal.SystemLibrary.get_command_line():
+if '-RoadScanSample' in unreal.SystemLibrary.get_command_line():
+    build_street('M_VillageRoadSample', sample=True)
+elif '-VillageRoadOnly' in unreal.SystemLibrary.get_command_line():
     build_street('M_VillageRoad')
 elif os.environ.get('QUIETLAKE_GARDEN_ONLY') == '1':
     build_garden()

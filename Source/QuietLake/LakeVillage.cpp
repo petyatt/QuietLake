@@ -198,18 +198,20 @@ void ALakeVillage::Build()
     };
     FRandomStream Random(20261109);
     UMaterialInterface* Road = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_VillageRoad.M_VillageRoad"));
+    UMaterialInterface* RoadSample = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Village/Lakeside/RoadScans/M_VillageRoadSample.M_VillageRoadSample"));
     UMaterialInterface* Footpath = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Path.M_Path"));
     UMaterialInterface* Soil = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Village/Lakeside/M_GardenSoil.M_GardenSoil"));
     auto GroundMesh = [this](UMaterialInterface* Material, const TArray<FVector>& Verts, const TArray<int32>& Tris,
         const TArray<FVector>& Normals, const TArray<FVector2D>& UVs, const TArray<FProcMeshTangent>& Tangents,
-        const TArray<FLinearColor>& Colours = TArray<FLinearColor>())
+        const TArray<FLinearColor>& Colours = TArray<FLinearColor>(), const TArray<FVector2D>& LaneUV = {})
     {
         auto* Component = NewObject<UProceduralMeshComponent>(this);
         Component->SetupAttachment(RootComponent);
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Component->SetCastShadow(false);
-        Component->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colours, Tangents, false);
+        Component->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, LaneUV, {}, {}, Colours, Tangents, false);
         Component->SetMaterial(0, Material);
         AddInstanceComponent(Component);
         Component->RegisterComponent();
@@ -226,6 +228,10 @@ void ALakeVillage::Build()
     for (const LakeMap::FVillagePath& Path : V.Paths)
     {
         const auto& Line = Path.Line;
+        // Trial on the outer lane through the east row of houses. Keep the shared spline,
+        // grass/stone sequence, footpaths and terrain collision exactly as on the other roads.
+        const bool bSample = RoadSample && Path.bRoad && Path.DistanceTo({11270,9950}, 200.f) < 200.f;
+        TArray<FVector2D> LaneUV;
         const int32 Columns = Path.bRoad ? 33 : 7;
         TArray<FVector> Verts, Normals;
         TArray<FVector2D> UVs;
@@ -258,13 +264,24 @@ void ALakeVillage::Build()
             const float Grass = FMath::Clamp(.44f + .78f*FMath::PerlinNoise1D(D/456)
                 + .47f*FMath::PerlinNoise1D(D/219) + (410.f-Path.Width)*.002f, 0.f, 1.f);
             const float Depth = 3.8f + 2.1f*FMath::PerlinNoise1D(D/305);
+            const float Sample = bSample ? FMath::SmoothStep(6000.f, 7100.f, float(Line[I].Y))
+                * (1 - FMath::SmoothStep(11800.f, 13100.f, float(Line[I].Y))) * (1 - Junction) : 0.f;
+            auto Hollow = [&](float Offset)
+            {
+                const float Side = Offset < Drift ? -1.f : 1.f;
+                const float Centre = Drift + Side*Gauge + 9*FMath::PerlinNoise1D(D/134 + Side*13);
+                const float Low = FMath::PerlinNoise1D(D/191 + Side*79);
+                return FMath::SmoothStep(-.16f, .55f, Low)
+                    * (1 - FMath::SmoothStep(5.f, 34.f, FMath::Abs(Offset - Centre)));
+            };
             auto Elevation = [&](float Offset)
             {
                 const float Rut = 1 - FMath::SmoothStep(6.f, 43.f, FMath::Abs(FMath::Abs(Offset-Drift)-Gauge));
                 const float Edge = FMath::SmoothStep(.51f, .97f, FMath::Abs(Offset)*2/Path.Width);
                 const float Crown = 7.1f - 4.9f*Edge - Depth*Rut
                     + 1.1f*FMath::PerlinNoise2D(FVector2D(Offset/53, D/130));
-                return FMath::Lerp(Crown, 3.5f + Path.Height*.39f, Junction);
+                const float Z = FMath::Lerp(Crown, 3.5f + Path.Height*.39f, Junction);
+                return Sample > 0 ? Z - Sample*FMath::Min(1.9f, FMath::Max(0.f, Z-1.15f))*Hollow(Offset) : Z;
             };
             for (int32 J = 0; J < Columns; ++J)
             {
@@ -275,7 +292,9 @@ void ALakeVillage::Build()
                 if (Path.bRoad)
                 {
                     UVs.Add(FVector2D(Offset-Drift, Gauge));
-                    Profile.Emplace(Junction, Grass*(1-.57f*Access), FMath::Abs(2*U-1));
+                    Profile.Emplace(Junction, Grass*(1-.57f*Access), FMath::Abs(2*U-1),
+                        bSample ? Hollow(Offset) : 1.f);
+                    if (bSample) LaneUV.Emplace(Distance, Sample);
                 }
                 else
                 {
@@ -332,7 +351,8 @@ void ALakeVillage::Build()
                     Tangents.Add(FProcMeshTangent(FVector::VectorPlaneProject(FVector::ForwardVector,N).GetSafeNormal(), false));
                 }
         }
-        GroundMesh(Path.bRoad ? Road : Footpath, Verts, Tris, Normals, UVs, Tangents, Profile);
+        GroundMesh(bSample ? RoadSample : (Path.bRoad ? Road : Footpath),
+            Verts, Tris, Normals, UVs, Tangents, Profile, LaneUV);
     }
 
     // Repeated fences, plants and small props use one component per mesh.
