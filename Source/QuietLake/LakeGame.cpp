@@ -1,4 +1,5 @@
 #include "LakeGame.h"
+#include "LakeBanks.h"
 #include "LakeMap.h"
 #include "LakeWeather.h"
 #include "Camera/CameraActor.h"
@@ -2194,11 +2195,10 @@ void ALakeGameMode::BeginPlay()
 }
 AActor* ALakeGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {
-    const int32 Slot = NextSpawnSlot++ % 8;
-    FVector2D Facing;
-    const FVector2D Spot = LakeMap::StartSpot(&Facing);
-    const FVector2D Right(-Facing.Y, Facing.X);
-    const FVector2D P = Spot - Facing * (300 + (Slot / 4) * 160) + Right * (-400 + (Slot % 4) * 180);
+    const FVector2D Slot = LakeBanks::CampStarts[NextSpawnSlot++ % UE_ARRAY_COUNT(LakeBanks::CampStarts)];
+    const LakeMap::FSpot& Camp = LakeMap::Spots()[0];
+    const FVector2D Facing = -Camp.Outward;
+    const FVector2D P = Camp.Location + Camp.Outward * Slot.X + FVector2D(Facing.Y,-Facing.X) * Slot.Y;
     return GetWorld()->SpawnActor<APlayerStart>(FVector(P, ALakeEnvironment::GroundHeight(P.X, P.Y) + 110), FRotator(-8, FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X)), 0));
 }
 

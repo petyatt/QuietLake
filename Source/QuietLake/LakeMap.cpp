@@ -1,4 +1,5 @@
 #include "LakeMap.h"
+#include "LakeBanks.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Async/ParallelFor.h"
@@ -146,7 +147,7 @@ namespace
     FEllipse E(float X, float Y, float AX, float AY, float Yaw = 0, float Seed = 0) { return FEllipse{ At(X, Y), At(AX, AY), Yaw, Seed }; }
 
     const FEllipse GSouthBay = E(-116.25f, 101.25f, 48.75f, 33.75f, 15, 2.0f);
-    const FEllipse GSnagCove = E(191.25f, 63.75f, 24, 19.5f, -20, 5.0f);
+    const FEllipse GSnagCove = E(207, 49, 24, 19.5f, -20, 5.0f);
     const FEllipse GRavineCove = E(-48.75f, -73.5f, 18, 13.5f, 70, 9.0f);
     const FEllipse GWestBay = E(-251.25f, -18.75f, 24, 19.5f, 35, 11.0f);   // the little bay at the west end
     const FVector2D GVillage = At(70, 160);
@@ -160,6 +161,34 @@ namespace
         for (const FEllipse* Bay : { &GSouthBay, &GSnagCove, &GRavineCove, &GWestBay }) F = SmoothMax(F, Bay->Inside(P), 1500);
         return F;
     }
+
+    // Read once before either distance or terrain is constructed. Never initialise
+    // the terrain from a shore query (the procedural fallback itself needs the shore).
+    struct FHeightSource
+    {
+        int32 Width = 0, Height = 0;
+        TArray<float> Z;
+
+        FHeightSource()
+        {
+            TArray<uint8> Bytes;
+            struct FHeader { char Magic[4]; int32 W, H; float MinX, MinY, Step, ZScale, ZOffset; } Header;
+            if (!FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / BakedGroundFile), FILEREAD_Silent)
+                || Bytes.Num() < int32(sizeof(Header))) return;
+            FMemory::Memcpy(&Header, Bytes.GetData(), sizeof(Header));
+            if (FMemory::Memcmp(Header.Magic, "QLG1", 4) || Header.Step != Cell
+                || FVector2D(Header.MinX, Header.MinY) != TerrainBounds.Min
+                || Header.W < 1 + TerrainBounds.GetSize().X / Cell || Header.H < 1 + TerrainBounds.GetSize().Y / Cell
+                || int64(Header.W) * Header.H * 2 != Bytes.Num() - int32(sizeof(Header))) return;
+            Width = Header.W;
+            Height = Header.H;
+            const uint16* Data = reinterpret_cast<const uint16*>(Bytes.GetData() + sizeof(Header));
+            Z.SetNumUninitialized(Width * Height);
+            for (int32 I = 0; I < Z.Num(); ++I) Z[I] = Data[I] * Header.ZScale + Header.ZOffset;
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_GROUND baked landscape %dx%d"), Width, Height);
+        }
+    };
+    const FHeightSource& HeightSource() { static const FHeightSource Source; return Source; }
 
     /** Signed distance to the waterline on a 1 m grid, a blurred copy for the hills, and the waterline itself. */
     struct FShoreField
@@ -177,9 +206,24 @@ namespace
             NY = FMath::CeilToInt((TerrainBounds.Max.Y - Min.Y) / Cell) + 1;
             TArray<float> F;
             F.SetNumUninitialized(NX * NY);
+            const FHeightSource& Source = HeightSource();
             ParallelFor(NY, [&](int32 Y)
             {
-                for (int32 X = 0; X < NX; ++X) F[Y * NX + X] = WaterField(Min + FVector2D(X, Y) * Cell);
+                for (int32 X = 0; X < NX; ++X)
+                {
+                    const FVector2D P = Min + FVector2D(X, Y) * Cell;
+                    // End the lake at the three river mouths. Below lake level the
+                    // stream beds continue inland, but water there belongs to the rivers.
+                    if (Source.Z.IsEmpty())
+                    {
+                        F[Y * NX + X] = WaterField(P);
+                        continue;
+                    }
+                    float Depth = SurfaceZ - Source.Z[Y * Source.Width + X];
+                    if (P.X < -29350 || P.X > 33950 || (P.X > 5500 && P.X < 7000 && P.Y < -14550))
+                        Depth = FMath::Min(Depth, -25.f);
+                    F[Y * NX + X] = Depth;
+                }
             });
             // Seeds: where the rough field crosses zero between neighbouring samples.
             TArray<FVector2f> Nearest;
@@ -295,25 +339,29 @@ namespace
 
     // --- places --------------------------------------------------------------------------------
 
-    struct FSpotSeed { const TCHAR* Name; float X, Y, HalfWidth; bool bBoards, bLilies; };
+    // Shore anchors in metres and the surveyed cast direction (degrees from +X).
+    // Do not infer the direction from a single cell of the 1 m landscape.
+    struct FSpotSeed { const TCHAR* Name; float X, Y, Azimuth, HalfWidth; bool bBoards, bLilies; };
     const FSpotSeed GSpotSeeds[] = {
-        { TEXT("Лагерь"),          -180, 99.75f,   9, true, true },     // the start: camp on the meadow bank
-        { TEXT("Мостки"),          30, 30,         7, false, false },   // the pier below the village
-        { TEXT("Ольхи"),           -258, 68,       7, true, false },
-        { TEXT("Исток"),           -291, -6,       7, true, false },    // by the outflow
-        { TEXT("Омут"),            -232.5f, -45,   8, true, false },
-        { TEXT("Берёзовая гряда"), -150, -49.5f,   8, true, false },
-        { TEXT("Овраг"),           -48.75f, -87,   7, true, false },
-        { TEXT("Под яром"),        73.5f, -121.5f, 7, true, false },
-        { TEXT("Устье заводи"),    73.5f, -138.75f, 7, true, false },
-        { TEXT("Заводь"),          70, -178,       7, true, false },
-        { TEXT("Отмель"),          110, 34,        8, true, true },     // the crucian shallow
-        { TEXT("Плёс"),            202.5f, -53.25f, 8, true, false },
-        { TEXT("Сосновый яр"),     150, -96,       7, true, false },
-        { TEXT("Коряжник"),        212.25f, 71.25f, 7, true, false },
-        { TEXT("Верховье"),        307.5f, 69.75f, 7, true, true },
-        { TEXT("Залив"),           -140, 128,      7, true, true },
-        { TEXT("Луговая бровка"),  -47, 68,        7, true, true },
+        { TEXT("Лагерь"), -180, 97, 285, 9, true, true },
+        { TEXT("Мостки"), 30, 21, 271, 7, false, false },
+        { TEXT("Ольхи"), -257, 68, 324, 7, true, false },
+        { TEXT("Исток"), -274, -37, 28, 7, true, false },
+        { TEXT("Омут"), -228, -92, 72, 8, true, false },
+        { TEXT("Берёзовая гряда"), -145, -94, 85, 8, true, false },
+        { TEXT("Овраг"), -67, -138, 86, 7, true, false },
+        { TEXT("Под яром"), -16, -134, 89, 7, true, false },
+        { TEXT("Северный плёс"), 26, -148, 85, 7, true, false },
+        { TEXT("Лесной берег"), 80, -140, 112, 7, true, false },
+        { TEXT("Отмель"), 107, 25, 249, 8, true, true },
+        { TEXT("Плёс"), 213, -63, 134, 8, true, false },
+        { TEXT("Сосновый яр"), 149, -95, 112, 7, true, false },
+        { TEXT("Коряжник"), 199, 51, 298, 7, true, false },
+        { TEXT("Верховье"), 307, 72, 267, 7, true, true },
+        { TEXT("Залив"), -140, 129, 289, 7, true, true },
+        { TEXT("Луговая бровка"), -49, 65, 226, 7, true, true },
+        { TEXT("У гряды"), -20, 28, 253, 7, true, false },
+        { TEXT("За деревней"), 164, 39, 284, 7, true, false },
     };
     const TArray<FSpot>& SpotList()
     {
@@ -322,8 +370,10 @@ namespace
             TArray<FSpot> Out;
             for (const FSpotSeed& Seed : GSpotSeeds)
             {
-                const FShorePoint Shore = NearestShore(At(Seed.X, Seed.Y));
-                Out.Add({ Seed.Name, Shore.Location, Shore.Outward, Seed.HalfWidth * Mt, Seed.bBoards });
+                const FVector2D Anchor = At(Seed.X, Seed.Y);
+                const FVector2D Into = FVector2D(1, 0).GetRotated(Seed.Azimuth);
+                const FShorePoint Shore = NearestShore(Anchor);
+                Out.Add({ Seed.Name, Shore.Location, HeightSource().Z.IsEmpty() ? Shore.Outward : -Into, Seed.HalfWidth * Mt, Seed.bBoards });
             }
             return Out;
         }();
@@ -333,21 +383,21 @@ namespace
     /** The banks: bluffs and cliffs (centre, reach along the bank in m, height in m), low earth steps, flat banks, paths down. */
     struct FBluff { float X, Y, Reach, Height; bool bCliff; };
     const FBluff GBluffs[] = {
-        { -128, -54, 60, 6, false },          // the north bluff over the trough
-        { 58, -110, 30, 5, true },            // a cliff at the mouth of the backwater
-        { -232, -48, 30, 2.2f, true },        // the high bank at "Омут", a path down
-        { 202, -56, 34, 2.2f, true },         // the high bank at "Плёс", a path down
-        { 300, 12, 30, 4, true },             // a cliff over the upper end
-        { 152, -97, 34, 4, false },           // "Сосновый яр"
+        { -145, -94, 48, 6, false },
+        { -16, -134, 26, 4, true },
+        { -228, -92, 32, 4, true },
+        { 213, -63, 34, 2.2f, true },
+        { 300, 12, 30, 4, true },
+        { 149, -95, 34, 4, false },
     };
     struct FStep { float X, Y, Reach, Height; };
     const FStep GSteps[] = {
-        { -200, 96, 50, 0.5f }, { 200, 76, 30, 0.5f }, { -48, -80, 22, 0.4f }, { -258, 68, 26, 0.45f }, { -47, 68, 24, 0.5f },
+        { -200, 96, 50, 0.5f }, { 200, 51, 30, 0.5f }, { -67, -138, 22, 0.4f }, { -258, 68, 26, 0.45f }, { -47, 68, 24, 0.5f },
     };
     struct FFlat { float X, Y, Reach; };
     const FFlat GFlats[] = { { 50, 40, 45 }, { -116, 136, 40 }, { 340, 55, 30 }, { -292, 6, 22 } };
     struct FDescent { float X, Y, Width; };
-    const FDescent GDescents[] = { { -232.5f, -45, 8 }, { 202.5f, -53, 8 } };
+    const FDescent GDescents[] = { { -228, -92, 8 }, { 213, -63, 8 }, { -16, -134, 8 }, { -145, -94, 8 } };
 
     /** Valleys running to the lake (metres): the outflow, the brook, the spring's run (with water) and a dry ravine. */
     struct FValley { TArray<FVector2D> Points; float HalfWidth; bool bWater, bOutflow; };
@@ -366,15 +416,16 @@ namespace
             };
             return TArray<FValley>{
                 V({ { -286, 14 }, { -322, 24 }, { -365, 16 }, { -420, 30 } }, 12, true, true),     // the outflow
-                V({ { 362, 49 }, { 392, 60 }, { 420, 64 }, { 525, 71 } }, 13, true, false),         // the brook
-                V({ { 57, -190 }, { 44, -222 }, { 30, -262 }, { 24, -300 } }, 10, true, false),     // the spring's run
-                V({ { -48.75f, -84 }, { -56.25f, -202.5f } }, 16, false, false),                    // the dry ravine above "Овраг"
+                V({ { 336, 45 }, { 343, 47 }, { 351, 44 }, { 362, 49 }, { 392, 60 }, { 420, 64 }, { 525, 71 } }, 13, true, false),         // the brook
+                V({ { 62, -145 }, { 66, -159 }, { 60, -170 }, { 64, -184 }, { 57, -190 }, { 44, -222 }, { 30, -262 }, { 24, -300 } }, 10, true, false),     // the spring's run
+                V({ { -67, -138 }, { -56.25f, -202.5f } }, 16, false, false),                    // the dry ravine above "Овраг"
             };
         }();
         return Instance;
     }
     /** The stream's water surface (m above the lake) this far (m) along its valley: the brook and the spring's run come down to the lake, the outflow falls away from it. */
-    float StreamLevel(const FValley& V, float AlongM) { return V.bOutflow ? -0.015f * FMath::Max(0.0f, AlongM - 40) : 0.04f * AlongM; }
+    float StreamLevel(const FValley& V, float AlongM) { return V.bOutflow ? -0.015f * FMath::Max(0.0f, AlongM - 40) :
+        0.04f * FMath::Max(0.f, AlongM - (V.Points[0].Y < 0 ? 48.5f : 27.8f)) + 0.012f * FMath::Min(AlongM, 24.f); }
     constexpr float StreamHalfWidth = 110.0f;     // the water; the channel is a little wider
 
     /** The bank at the waterline nearest to P. */
@@ -408,6 +459,7 @@ namespace
     struct FShallow { FEllipse Shape; float Weight; };
     const FShallow GShallows[] = {
         { GSouthBay, 0.85f },
+        { E(63, -140, 35, 12), 0.85f }, // sheltered water below the spring
         { E(322, 45, 62, 30, 15), 1.0f },       // the upper end
         { E(108, 22, 34, 17, 8), 1.0f },        // "Отмель", the crucian shallow
     };
@@ -448,36 +500,6 @@ namespace
     struct FLevel { FEllipse Shape; float Depth, Flat; };
     const FLevel GLevels[] = { { E(70, -8, 16, 11, 25), 1.8f, 1.0f } };    // the hump where the island stood
     const FEllipse GWeeds[] = { E(108, 4, 26, 8, 8, 3), E(70, -8, 15, 10, 25, 6) };
-
-    // Inner and shoulder depths (m). The outer third joins the existing bed.
-    struct FBedPatch { FEllipse Area; float Inner, Shoulder; };
-    const FBedPatch BedPatches[] = {
-        { E(-236, 0, 47, 31, 18), 5.f, 2.9f },
-        { E(106, -12, 34, 23, -18), 4.f, 2.0f },
-        { E(-116, 96, 27, 19, 12), 4.5f, 2.1f },
-        { E(-68, 45, 32, 14, -20), 2.8f, 1.65f }, // silty shelf off the meadow
-        { E(108, 20, 25, 15, 8), .85f, 1.15f },    // sheltered end of the reed flat
-    };
-    float PatchRadius(const FBedPatch& Patch, const FVector2D& P)
-    {
-        const FVector2D Local = (P - Patch.Area.C).GetRotated(-Patch.Area.Yaw);
-        return (Local / Patch.Area.Axes).Size();
-    }
-    float PatchedBedHeight(const FVector2D& P, float Base)
-    {
-        if (Base >= SurfaceZ) return Base;
-        for (const FBedPatch& Patch : BedPatches)
-        {
-            if ((P - Patch.Area.C).SizeSquared() >= Patch.Area.Axes.GetMax() * Patch.Area.Axes.GetMax()) continue;
-            const float R = PatchRadius(Patch, P);
-            if (R >= 1) continue;
-            const float ShoreBlend = Patch.Inner < 1.f ? S(0, 2, ShoreDistance(P.X,P.Y) / Mt) : S(1, 7, ShoreDistance(P.X,P.Y) / Mt);
-            const float W = (1 - S(.68f, 1.f, R)) * ShoreBlend;
-            const float DepthM = FMath::Lerp(Patch.Inner, Patch.Shoulder, S(.12f,.70f,R));
-            Base = FMath::Lerp(Base, SurfaceZ - Mt * DepthM, W);
-        }
-        return Base;
-    }
 
     /** Along the bank and across it (positive inland) relative to a spot. */
     FVector2D SpotFrame(const FSpot& Spot, const FVector2D& P)
@@ -650,53 +672,31 @@ namespace
         int32 NX = 0, NY = 0;
         TArray<float> H;
         bool bBaked = false;
-        /** The baked landscape heights (ULakeLevelLibrary::BakeGround): a small header, then uint16 heights. */
-        bool LoadBaked()
-        {
-            TArray<uint8> Bytes;
-            if (!FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / BakedGroundFile), FILEREAD_Silent)) return false;
-            struct FHeader { char Magic[4]; int32 W, H; float MinX, MinY, Step, ZScale, ZOffset; };
-            if (Bytes.Num() < (int32)sizeof(FHeader)) return false;
-            FHeader Header;
-            FMemory::Memcpy(&Header, Bytes.GetData(), sizeof(FHeader));
-            if (FMemory::Memcmp(Header.Magic, "QLG1", 4) != 0 || Bytes.Num() != (int32)sizeof(FHeader) + Header.W * Header.H * 2) return false;
-            const uint16* Data = (const uint16*)(Bytes.GetData() + sizeof(FHeader));
-            for (int32 Y = 0; Y < NY; ++Y)
-                for (int32 X = 0; X < NX; ++X)
-                {
-                    const float FX = (Min.X + X * Cell - Header.MinX) / Header.Step, FY = (Min.Y + Y * Cell - Header.MinY) / Header.Step;
-                    const int32 IX = FMath::Clamp(FMath::RoundToInt(FX), 0, Header.W - 1), IY = FMath::Clamp(FMath::RoundToInt(FY), 0, Header.H - 1);
-                    H[Y * NX + X] = Data[IY * Header.W + IX] * Header.ZScale + Header.ZOffset;
-                }
-            return true;
-        }
         FGroundGrid()
         {
-            // Everything the ground depends on is made first, so the parallel loop only reads.
+            Min = TerrainBounds.Min;
+            NX = FMath::CeilToInt((TerrainBounds.Max.X - Min.X) / Cell) + 1;
+            NY = FMath::CeilToInt((TerrainBounds.Max.Y - Min.Y) / Cell) + 1;
+            const FHeightSource& Source = HeightSource();
+            bBaked = !Source.Z.IsEmpty();
+            if (bBaked)
+            {
+                NX = Source.Width;
+                NY = Source.Height;
+                return;
+            }
+            // Initialise dependencies before the parallel fallback.
             Field();
             SpotList();
             Valleys();
             MainSpine();
             BackwaterSpine();
-            Min = TerrainBounds.Min;
-            NX = FMath::CeilToInt((TerrainBounds.Max.X - Min.X) / Cell) + 1;
-            NY = FMath::CeilToInt((TerrainBounds.Max.Y - Min.Y) / Cell) + 1;
             H.SetNumUninitialized(NX * NY);
-            bBaked = LoadBaked();
-            if (!bBaked)
-                ParallelFor(NY, [this](int32 Y)
-                {
-                    for (int32 X = 0; X < NX; ++X) H[Y * NX + X] = GroundExact(Min.X + X * Cell, Min.Y + Y * Cell);
-                });
             ParallelFor(NY, [this](int32 Y)
             {
-                for (int32 X = 0; X < NX; ++X)
-                {
-                    float& Height = H[Y * NX + X];
-                    Height = PatchedBedHeight(Min + FVector2D(X * Cell,Y * Cell), Height);
-                }
+                for (int32 X = 0; X < NX; ++X) H[Y * NX + X] = GroundExact(Min.X + X * Cell, Min.Y + Y * Cell);
             });
-            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_GROUND %s"), bBaked ? TEXT("baked landscape") : TEXT("designed"));
+            UE_LOG(LogTemp, Warning, TEXT("QUIET_LAKE_GROUND missing or invalid LakeGround.bin, using procedural fallback"));
         }
         bool Sample(float X, float Y, float& Out) const
         {
@@ -704,7 +704,7 @@ namespace
             if (FX < 0 || FY < 0 || FX >= NX - 1 || FY >= NY - 1) return false;
             const int32 IX = (int32)FX, IY = (int32)FY;
             const float TX = FX - IX, TY = FY - IY;
-            const float* Row = &H[IY * NX + IX];
+            const float* Row = (bBaked ? HeightSource().Z : H).GetData() + IY * NX + IX;
             Out = FMath::Lerp(FMath::Lerp(Row[0], Row[1], TX), FMath::Lerp(Row[NX], Row[NX + 1], TX), TY);
             return true;
         }
@@ -758,15 +758,11 @@ FShorePoint LakeMap::NearestShore(const FVector2D& P)
 }
 const TArray<FShorePoint>& LakeMap::Shoreline() { return Field().Shore; }
 FBox2D LakeMap::LakeBounds() { return Field().Water; }
-bool LakeMap::BedPatchesIntersect(const FBox2D& Bounds)
-{
-    for (const FBedPatch& Patch : BedPatches)
-        if (Bounds.ComputeSquaredDistanceToPoint(Patch.Area.C) <= FMath::Square(Patch.Area.Axes.GetMax() + Cell)) return true;
-    return false;
-}
 float LakeMap::SiltShelfAmount(const FVector2D& P)
 {
-    return (1 - S(.55f,1.f,PatchRadius(BedPatches[3],P))) * S(1,7,ShoreDistance(P.X,P.Y) / Mt);
+    static const FEllipse Shelf = E(-68, 45, 32, 14, -20);
+    const FVector2D Local = (P - Shelf.C).GetRotated(-Shelf.Yaw);
+    return (1 - S(.55f, 1.f, (Local / Shelf.Axes).Size())) * S(1, 7, ShoreDistance(P.X, P.Y) / Mt);
 }
 float LakeMap::Ground(float X, float Y)
 {
@@ -774,7 +770,15 @@ float LakeMap::Ground(float X, float Y)
     if (GroundGrid().Sample(X, Y, H)) return H;
     return GroundExact(X, Y);
 }
-float LakeMap::DesignGround(float X, float Y) { return GroundExact(X, Y); }
+float LakeMap::DesignGround(float X, float Y)
+{
+    const FHeightSource& Source = HeightSource();
+    const int32 IX = FMath::RoundToInt((X - TerrainBounds.Min.X) / Cell);
+    const int32 IY = FMath::RoundToInt((Y - TerrainBounds.Min.Y) / Cell);
+    if (IX >= 0 && IY >= 0 && IX < Source.Width && IY < Source.Height)
+        return Source.Z[IY * Source.Width + IX];
+    return GroundExact(X, Y);
+}
 bool LakeMap::HasBakedGround() { return GroundGrid().bBaked; }
 bool LakeMap::IsWater(float X, float Y) { return ShoreDistance(X, Y) > 20; }
 float LakeMap::Depth(float X, float Y) { return FMath::Max(0.0f, SurfaceZ - Ground(X, Y)); }
@@ -815,6 +819,7 @@ float LakeMap::BackwaterAmount(float X, float Y)
     const FVector2D P(X, Y);
     float Amount = 0;
     for (const FShallow& Shallow : GShallows) Amount = FMath::Max(Amount, (1 - S(0.7f, 1.1f, Shallow.Shape.K(P))) * Shallow.Weight);
+    if (!HeightSource().Z.IsEmpty()) return Amount;
     const FSpine::FHit Arm = BackwaterSpine().Query(P);
     return FMath::Max(Amount, S(-600.0f, 600.0f, Arm.Width - Arm.Dist) * S(1200.0f, 4000.0f, Arm.Along));
 }
@@ -832,11 +837,11 @@ float LakeMap::ForestAmount(const FVector2D& P)
 
 FVector2D LakeMap::StartSpot(FVector2D* OutFacing)
 {
-    // Just behind the boards at the water's edge (they lie 0.5-1.1 m up the bank): a step forward
-    // stands on them, and a pendulum swing of 2-4 m then lays the float on the drop-off.
+    // Keep the fishing stance one short step behind the inshore plank.
+    // The waterline moved slightly when the vertical lip became a gentle slope.
     const FSpot& Camp = SpotList()[0];
     if (OutFacing) *OutFacing = -Camp.Outward;
-    return Camp.Location + Camp.Outward * 140;
+    return Camp.Location + Camp.Outward * (LakeBanks::CampLanding + 45. + 40.);
 }
 const FPier& LakeMap::Pier()
 {
@@ -1052,7 +1057,7 @@ const TArray<FSnag>& LakeMap::Snags()
         FRandomStream Random(2203);
         const TArray<FShorePoint>& Shore = Shoreline();
         const FPier& Pr = Pier();
-        const FEllipse Zones[] = { E(-274, 50, 16, 12, -40), GSnagCove, E(100, -110, 24, 14) };
+        const FEllipse Zones[] = { E(-274, 50, 16, 12, -40), GSnagCove, E(100, -123, 24, 14) };
         for (int32 Try = 0; Try < 20000 && Out.Num() < 30; ++Try)
         {
             const FShorePoint& Sh = Shore[Random.RandRange(0, Shore.Num() - 1)];
@@ -1132,7 +1137,7 @@ const TArray<FLilyBed>& LakeMap::LilyBeds()
     {
         TArray<FLilyBed> Out;
         FRandomStream Random(2203 * 7 + 4242);
-        const FEllipse Yellow[] = { E(72, -165, 26, 32), E(318, 44, 80, 46, 15) };     // brandy-bottle in the backwater and the upper end
+        const FEllipse Yellow[] = { E(67, -135, 25, 12), E(318, 44, 80, 46, 15) };     // brandy-bottle in the backwater and the upper end
         auto Add = [&](const FVector2D& C, float Radius, float MaxDepth)
         {
             bool bYellow = false;
@@ -1255,7 +1260,7 @@ namespace
 TConstArrayView<FBankThing> LakeMap::Willows()
 {
     // Root flare on dry ground, with the low limb extending across the waterline.
-    static const TArray<FBankThing> Instance = { { FVector2D(-7145,12695), FVector2D(-1,0).GetRotated(13) } };
+    static const TArray<FBankThing> Instance = { { FVector2D(-18816,9724), FVector2D(0,-1).GetRotated(23) } };
     return Instance;
 }
 FBankThing LakeMap::OldOak()
@@ -1271,7 +1276,7 @@ FBankThing LakeMap::OldOak()
 }
 FBankThing LakeMap::OldPine() { static const FBankThing Instance = OnBank(-240, -60, 900); return Instance; }
 FBankThing LakeMap::Lookout() { static const FBankThing Instance = OnBank(-226, -50, 600); return Instance; }
-FBankThing LakeMap::Spring() { static const FBankThing Instance = OnBank(58, -192, 650); return Instance; }
+FBankThing LakeMap::Spring() { static const FBankThing Instance = OnBank(59, -145, 650); return Instance; }
 
 const TArray<FStream>& LakeMap::Streams()
 {
@@ -1335,7 +1340,20 @@ float LakeMap::PathAmount(const FVector2D& P)
 {
     const float SD = ShoreDistance(P.X, P.Y);
     if (SD > -200) return 0;
-    return 1 - S(45, 95, FMath::Abs(-SD - PathLine(P)));
+    float Distance = FMath::Abs(-SD - PathLine(P));
+    if (P.Y < -9000 && P.X < 0 && SD > -5000)
+    {
+        // The hillside switchbacks follow the benches cut into the heightfield.
+        static const TArray<TArray<FVector2D>> Paths = {
+            { At(-248,-126), At(-244,-114), At(-219,-108), At(-210,-102), At(-228,-95) },
+            { At(-173,-121), At(-167,-115), At(-134,-112), At(-124,-107), At(-133,-101), At(-145,-96) },
+            { At(-40,-161), At(-20,-158), At(-3,-151), At(-10,-145), At(-19,-140), At(-16,-136) },
+        };
+        for (const auto& Path : Paths)
+            for (int32 I = 1; I < Path.Num(); ++I)
+                Distance = FMath::Min(Distance, SegmentDistance(P, Path[I-1], Path[I]));
+    }
+    return 1 - S(45, 95, Distance);
 }
 float LakeMap::BeachAmount(const FVector2D& P)
 {
@@ -1364,22 +1382,22 @@ TConstArrayView<FVector2D> LakeMap::Stakes()
 }
 TConstArrayView<FBankThing> LakeMap::SwallowBanks()
 {
-    static const TArray<FBankThing> Instance = { OnBank(-128, -54, 150), OnBank(152, -97, 150) };
+    static const TArray<FBankThing> Instance = { OnBank(-128, -94, 150), OnBank(152, -97, 150) };
     return Instance;
 }
 FVector2D LakeMap::BirchGrove(float* OutRadius)
 {
     if (OutRadius) *OutRadius = 1600;
-    return At(168, -128);
+    return At(-146, -120);
 }
 bool LakeMap::CliffAt(const FVector2D& P) { const FBank Bank = BankAt(P); return Bank.bCliff && Bank.Bluff > 0.9f; }
 TConstArrayView<FSoundPlace> LakeMap::SoundPlaces()
 {
     static const TArray<FSoundPlace> Instance = {
         { TEXT("A_Brook"), At(-292, 14), 0.5f },      // the outflow's riffle
-        { TEXT("A_Brook"), At(360, 49), 0.35f },      // the brook's mouth
-        { TEXT("A_Brook"), At(57, -192), 0.25f },     // the spring
-        { TEXT("A_Frogs"), At(76, -168), 0.3f },      // the backwater
+        { TEXT("A_Brook"), At(341, 46), 0.35f },      // the brook's mouth
+        { TEXT("A_Brook"), At(63, -150), 0.25f },     // the spring
+        { TEXT("A_Frogs"), At(76, -142), 0.3f },      // the backwater
         { TEXT("A_Frogs"), At(334, 30), 0.3f },       // the upper end
         { TEXT("A_Cuckoo"), At(-180, -170), 0.25f },  // far in the forest
         { TEXT("A_Cuckoo"), At(250, -170), 0.2f },

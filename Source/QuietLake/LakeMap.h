@@ -7,15 +7,10 @@
  * Pure deterministic functions, identical on every machine, used by the environment builder,
  * the fish, the angler and the tests. Distances in cm unless a name says metres.
  *
- * Layout ("Деревня над плёсом"): a long village lake, about 660 m from west to east and 22-165 m
- * across, winding along a valley in hilly forest. The outflow leaves the rounded west end over a
- * stony riffle; a brook comes into the shallow reedy upper end in the east; a short weedy backwater
- * runs north into the forest with a spring at its head. Where an island once stood there is an
- * underwater hump (1.8 m) with a hole and sunken trees beside it, 40-50 m off the south bank. Deep
- * water lies in the west hole and in troughs under the northern bluffs (7-8.5 m). The south bank is
- * hilly meadow from the camp past the warm south bay to the village on a hill above the middle of the
- * lake, with the pier below it; everything else is forest. Banks vary: bluffs and cliffs, high banks
- * with a path down, low undercut steps and flat shelving banks.
+ * The lake is about 633 m long. A spring stream drains the northern lowland, a brook
+ * enters the eastern shallows, and a riffle leaves the deep western basin. Six holes,
+ * the channel, humps and shelves are baked into the same surface as the banks.
+ * The village and camp stand on the gentler south shore.
  *
  * The layout is written in metres (game axes: X east, Y south) and converted to cm.
  */
@@ -27,10 +22,9 @@ namespace LakeMap
 
     /** Signed distance to the nearest waterline: positive in the water. */
     QUIETLAKE_API float ShoreDistance(float X, float Y);
-    /** Terrain or lake bed height: the lake level's landscape as baked by Tools/BuildLakeLevel.py
-     *  (Content/Maps/LakeGround.bin, the bowl the Water lake carved), else the designed ground. */
+    /** Terrain and lake bed sampled from the Landscape height grid. */
     QUIETLAKE_API float Ground(float X, float Y);
-    /** The designed ground (land and the old hand-made bed), from which the landscape is built. */
+    /** Source for Landscape rebuilds, including the full padded extent of the height grid. */
     QUIETLAKE_API float DesignGround(float X, float Y);
     /** Whether Ground comes from the baked landscape. */
     QUIETLAKE_API bool HasBakedGround();
@@ -202,6 +196,5 @@ namespace LakeMap
     QUIETLAKE_API bool InPlayArea(float X, float Y);
     /** Bounding box of the water. */
     QUIETLAKE_API FBox2D LakeBounds();
-    QUIETLAKE_API bool BedPatchesIntersect(const FBox2D& Bounds);
     QUIETLAKE_API float SiltShelfAmount(const FVector2D& Position);
 }

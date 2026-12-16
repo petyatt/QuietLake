@@ -383,13 +383,15 @@ def village_bloom(seed, species, count, height):
         def radial(a):
             return u * math.cos(a) + v * math.sin(a)
 
-        if species=='Clover':
+        if species in ('Clover','WhiteClover'):
             for a in range(14):
                 t = a * 2.4
                 d = radial(t)
                 side = radial(t+math.pi/2) * .0048
                 p = top+d*.012*(1-a/22)+axis*(a*.0016)
                 c = mix((.49,.045,.147),(.98,.41,.59),a/15)
+                if species=='WhiteClover':
+                    c = mix((.36,.40,.17),(.97,.94,.82),min(1.,a/9))
                 b.face([top,p-side,p+d*.004+axis*.01,p+side],c)
             for j in (1,2):
                 for k in range(3):
@@ -416,6 +418,69 @@ def village_bloom(seed, species, count, height):
                     b.face([top+d*.68,tip+s*(sign*.42),tip+d*.25+s*sign],c)
         b.tube(top,axis,.005,radius*.29*size,centre,10)
     return b
+
+
+
+def bank_herb(seed, species):
+    rnd = random.Random(seed)
+    b = Builder(.7)
+    up = Vector((0,0,1))
+    shade, sun = (.034,.083,.016), (.18,.31,.055)
+    if species == 'Fern':
+        for i in range(11):
+            a = i*2.4
+            d, side = horizontal(a), horizontal(a+math.pi/2)
+            length = rnd.uniform(.44,.91)
+            pts = [length*(d*.81*t+up*(1.4*t-.98*t*t-.032)) for t in (j/16 for j in range(17))]
+            b.strip(pts,[.003]*17,[side]*17,[mix(shade,sun,j/16) for j in range(17)])
+            for j in range(3,16):
+                p, t = pts[j], j/16
+                for sign in (-1,1):
+                    edge = side*sign
+                    axis = (edge+d*.37+up*rnd.uniform(-.3,.27))*length*.17*(1-t**2)
+                    for k in range(6):
+                        q = p+axis*(k/6)
+                        w = d*length*(1-k/7)*.024
+                        b.face([q-w,q+axis*.26,q+w,q-axis*.02-up*.005],mix(shade,sun,t*.6+k*.065))
+        return b
+    for i in range(7 if species != 'Dock' else 2):
+        root = horizontal(i*2.4)*rnd.uniform(.04,.29)-up*.02
+        a = rnd.uniform(0,math.tau)
+        h = rnd.uniform(.46,.81)
+        if species=='Dock':
+            for j in range(9):
+                leaf(b,rnd,root,a+j*2.4,rnd.uniform(.39,.67),.083,32,91,shade,sun,twist=.8,shape='strap')
+            continue
+        if species=='Dandelion':
+            h *= .42
+            for j in range(7):
+                leaf(b,rnd,root,a+j*2.4,.16,.016,49,46,shade,sun,segments=4)
+        pts = culm(b,root,h,a,.23,.003,shade,sun,6)
+        if species=='Dandelion':
+            for j in range(3):
+                rosette(b,pts[-1]+up*j*.002,19,.023-j*.004,.0034,(.99,.55+j*.12,.014),.18+j*.25,a+j)
+        else:
+            for j in range(1,6):
+                for sign in (0,1):
+                    leaf(b,rnd,pts[j],a+j*1.58+sign*math.pi,.155-j*.014,
+                         .034-j*.003 if species=='Nettle' else .009,49,58,shade,sun,segments=5)
+            if species=='Yarrow':
+                for j in range(14):
+                    d = horizontal(j*2.4)
+                    q = pts[-1] + d*rnd.uniform(.01,.044)+up*rnd.uniform(.014,.031)
+                    b.face([pts[-1],q,q+d*.002+up*.002],sun)
+                    disc(b,q,.009,(.94,.88,.74),n=6)
+    return b
+
+
+HERBS = {
+    'BankFern': lambda: bank_herb(716,'Fern'),
+    'Dock': lambda: bank_herb(711,'Dock'),
+    'Nettle': lambda: bank_herb(712,'Nettle'),
+    'Dandelion': lambda: bank_herb(713,'Dandelion'),
+    'Yarrow': lambda: bank_herb(714,'Yarrow'),
+    'WhiteClover': lambda: village_bloom(715,'WhiteClover',15,.22),
+}
 
 
 VILLAGE_MEADOW = {
@@ -449,12 +514,85 @@ PLANTS = {
 FLOATING = ('LilyPads', 'LilyWhite', 'LilyNuphar')
 
 
+# Pier meadow. Larger, curved leaves keep their silhouette from the far end of the pier.
+def pier_tussock(iris):
+    r = random.Random(3217 if iris else 3821)
+    b = Builder(1.52 if iris else 1.01)
+    for j in range(14 if iris else 22):
+        angle = j * 2.39996
+        root = horizontal(angle)*r.uniform(.05, .32 if iris else .46) - Vector((0, 0, .036))
+        height = r.uniform(.84, 1.52) if iris else r.uniform(.45, .91)
+        tip = mix((.32,.44,.075), (.57,.44,.12), r.random()) if iris else mix((.15,.253,.033), (.48,.38,.081), r.random()**2)
+        for k in range(8):
+            yaw = angle + k * (3.22 if iris else 2.4) + r.uniform(-.45, .45)
+            leaf(b, r, root, yaw, height*r.uniform(.55, 1.1), r.uniform(.018, .032) if iris else r.uniform(.005, .011),
+                 r.uniform(1, 18), r.uniform(15, 64) if iris else r.uniform(41, 115),
+                 (.025, .054, .011), jitter(tip, r, .024), segments=5, twist=r.uniform(-.7, .7))
+        if j % (4 if iris else 8) == 1:
+            top = culm(b, root, height*1.15, angle, .16, .004, (.06,.11,.02), tip, 5)[-1]
+            panicle(b, r, top, angle, .15, (.25,.2,.06), (.65,.49,.25), strands=5)
+    return b
+
+
+def pier_bloom(spike):
+    # Purple loosestrife near the reeds, ivory flower clusters on the higher bank.
+    r = random.Random(921 if spike else 884)
+    b = Builder(1.45)
+    up = Vector((0, 0, 1))
+    for i in range(7 if spike else 14):
+        a = i*2.39996
+        h = r.uniform(.87, 1.48)
+        pts = culm(b, horizontal(a)*r.uniform(.03,.24), h, a, r.uniform(.06,.19 if spike else .43),
+                   .0055, (.04,.068,.015), (.23,.19,.042), 12)
+        for j in range(2, 10 if spike else 12):
+            for sign in (0, 1):
+                leaf(b, r, pts[j], a+j*1.6+sign*math.pi, .26-.012*j, .022 if spike else .055,
+                     42, 77, (.036,.082,.011), (.23,.326,.045), segments=4, twist=.4)
+        if spike:
+            for k in range(36):
+                yaw = k*2.4
+                radius = r.uniform(.014,.029)*(1.-.42*k/36)
+                base = pts[9].lerp(pts[-1], k/36)
+                axis = (horizontal(yaw)+up*.48)*radius
+                edge = horizontal(yaw+math.pi/2)*radius*.76
+                petals = mix((.21,.028,.113),(.72,.294,.58),r.random())
+                b.face([base,base+axis-edge,base+axis+up*radius,base+axis+edge],petals)
+                b.face([base,base+axis+edge*.76,base+axis-up*radius*.7,base+axis-edge*.76],petals)
+            b.tube(pts[-1]-up*.04,up,.062,.006,(.46,.076,.18),sides=5)
+        else:
+            for j in range(13):
+                reach = r.uniform(.02,.095)
+                centre = pts[-1] + horizontal(j*2.4)*reach + up*(.07-reach*.48)
+                b.face([pts[-1],centre,centre+up*.006],(.246,.264,.04))
+                colour = jitter((.89,.84,.64),r,.075)
+                for k in range(5):
+                    p = centre + horizontal(k*2.4)*r.uniform(.004,.041) + up*r.uniform(-.017,.017)
+                    radius = r.uniform(.014,.024)
+                    # Angled calyces stay readable at eye level and from the water.
+                    ring = [p + horizontal(m*math.pi/2+k)*radius for m in range(4)]
+                    for m in range(4):
+                        b.face([ring[m-1],ring[m],p+up*radius*1.27],colour)
+    return b
+
+
+PIER_PLANTS = {
+    'PierIris': lambda: pier_tussock(True),
+    'PierTuft': lambda: pier_tussock(False),
+    'PierLoosestrife': lambda: pier_bloom(True),
+    'PierMeadowsweet': lambda: pier_bloom(False),
+}
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     only = [n for n in os.environ.get('QUIETLAKE_SHORE', '').split(',') if n]
     import sys
     plants = VILLAGE_MEADOW if '--village-meadow' in sys.argv else PLANTS
+    if '--bank-herbs' in sys.argv:
+        plants = HERBS
+    if '--pier-plants' in sys.argv:
+        plants = PIER_PLANTS
     for name, build in plants.items():
         if only and name not in only:
             continue

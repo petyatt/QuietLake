@@ -1,5 +1,6 @@
 #include "LakeBiomes.h"
 #include "LakeMap.h"
+#include "LakeVillage.h"
 #include "Async/ParallelFor.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -50,40 +51,56 @@ namespace
         return FVector2D::Distance(P, A + AB * T);
     }
 
-    const FBox2D VillageLawnBounds(FVector2D(-17000, 1400), FVector2D(15500, 21200));
-
-    float VillageLawnCover(const FVector2D& P, float Inland, float Forest)
+    // Shore plan, east/south in metres. Positive distance is inside the surveyed loop.
+    const FVector2D Woods[] = {
+        {-546,-15},{-514,-53},{-417,-128},{-309,-192},{-268,-201},{-202,-224},
+        {-128,-239},{-16,-253},{91,-253},{143,-245},{222,-211},{304,-159},
+        {352,-100},{386,-45},{443,39},{498,101},{498,113},{455,134},
+        {354,161},{270,206},{229,254},{168,291},{119,325},{51,346},
+        {-19,347},{-121,332},{-198,307},{-272,264},{-318,191},{-344,142},
+        {-361,116},{-408,106},{-489,103},{-535,92},{-543,79}
+    };
+    const FVector2D Common[] = {
+        {-235,96},{-190,97},{-153,123},{-112,139},{-81,138},{-63,119},
+        {-56,83},{-28,40},{18,29},{124,30},{151,47},{171,97},{172,127},
+        {151,172},{102,225},{69,232},{30,223},{-12,190},{-63,199},
+        {-103,192},{-163,164},{-218,130}
+    };
+    template<int32 N>
+    float Margin(const FVector2D& P, const FVector2D (&Loop)[N])
     {
-        if (!VillageLawnBounds.IsInside(P) || Inland <= 0) return 0.0f;
-        if (LakeMap::VillageYard(P)) return S(150, 450, Inland);
-        if (Forest >= 0.25f) return 0.0f;
-        const auto MeadowPatch = [&P](const FVector2D& Centre, const FVector2D& Radii)
+        bool Inside = false;
+        double D2 = TNumericLimits<double>::Max();
+        for (int32 I = 0, J = N-1; I < N; J = I++)
         {
-            const FVector2D Offset = P - Centre;
-            return 1.0f - S(0.78f, 1.12f, FVector2D(Offset.X / Radii.X, Offset.Y / Radii.Y).Size());
-        };
-        float Cover = FMath::Max(MeadowPatch({ 5600, 9200 }, { 6200, 5350 }),
-            MeadowPatch({ 9050, 14300 }, { 5100, 4450 }));
-
-        const LakeMap::FVillage& Village = LakeMap::Village();
-        for (const auto& Plot : Village.Plots)
-        {
-            const FVector2D Local = Plot.Local(P);
-            const float Outside = FMath::Max3(Local.X - Plot.Front, -Local.X - Plot.Back, FMath::Abs(Local.Y) - Plot.HalfWidth);
-            Cover = FMath::Max(Cover, 1.0f - S(100, 1100, Outside));
+            const auto A = Loop[J], D = Loop[I]-A, V = P-A;
+            if ((A.Y > P.Y) != (Loop[I].Y > P.Y) && V.X < V.Y * D.X / D.Y) Inside = !Inside;
+            D2 = FMath::Min(D2, (V-D*FMath::Clamp((V|D)/D.SizeSquared(), 0., 1.)).SizeSquared());
         }
-        for (const auto& Path : Village.Paths)
-        {
-            const float Shoulder = Path.Width * 0.5f + (Path.bRoad && P.X < -2500 ? 480.0f : 680.0f);
-            const float Distance = Path.DistanceTo(P, Shoulder + 980);
-            Cover = FMath::Max(Cover, 1.0f - S(Shoulder, Shoulder + 980, Distance));
-        }
+        return (Inside ? 1.f : -1.f) * FMath::Sqrt(D2);
+    }
+    const FBox2D VillageLawnBounds(FVector2D(-26000, 0), FVector2D(20000, 26000));
 
-        const LakeMap::FPier& Pier = LakeMap::Pier();
-        const float Approach = 1.0f - S(550, 1100, SegmentDistance(P, Pier.Root, Pier.Root - Pier.Dir * 1850));
-        const float ShoreMargin = FMath::Lerp(480.0f, 170.0f, Approach);
-        Cover *= S(ShoreMargin, FMath::Lerp(1750.0f, 500.0f, Approach), Inland);
-        return Cover * (1.0f - S(0.04f, 0.23f, Forest));
+    float MeadowWeight(const FVector2D& P)
+    {
+        if (!VillageLawnBounds.IsInside(P)) return 0;
+        return S(-11, 6, Margin(P*.01, Common) + 3.5f*Noise(P, 1600));
+    }
+
+    float VillageLawnCover(const FVector2D& P, float Inland)
+    {
+        // The low colour wash passes under grass, flowers and short worn approaches.
+        // Keep the water, sand and road shoulders free of bright green.
+        const float Weight = MeadowWeight(P);
+        if (Weight <= 0 || Inland <= 0) return 0;
+        float Verge = 1;
+        for (const auto& Path : LakeMap::Village().Paths)
+        {
+            const float Half = Path.Width*.5f;
+            Verge = FMath::Min(Verge, S(-20, 145, Path.DistanceTo(P, Half+160)-Half));
+        }
+        return Weight * (.76f + .05f*Noise(P, 3300)) * S(60, 480, Inland) *
+            (1-LakeMap::BeachAmount(P)) * (.58f+.42f*Verge);
     }
 
     /** Places kept clear, or null: the fishing spots and their casting lanes, the camp, the pier and the
@@ -117,8 +134,8 @@ namespace
     int32 BiomeOf(const FVector2D& P)
     {
         const float SD = LakeMap::ShoreDistance(P.X, P.Y);    // cm, positive in the water
-        if (Clearing(P, SD)) return Nothing;
-        const float Forest = LakeMap::ForestAmount(P);
+        if (Margin(P*.01, Woods) <= 0 || Clearing(P, SD)) return Nothing;
+        const float Forest = LakeMap::ForestAmount(P) * (1-MeadowWeight(P));
         const float Back = LakeMap::BackwaterAmount(P.X, P.Y);
         const bool bLowBank = LakeMap::BluffHeight(P) < 0.7f;
         if (SD > 0)
@@ -141,6 +158,7 @@ namespace
         const float Inland = -SD;
         if (VillageLawnBounds.ExpandBy(2200).IsInside(P) && LakeMap::VillageYard(P)) return VillageLawn;
         if (Inland < 250 && bLowBank && 0.5f + 0.4f * Noise(P + FVector2D(700, 0), 1800) + 0.4f * Back - 0.2f * Forest > 0.45f) return Reed;
+        if (Margin(P*.01, Woods) < 12 + 8*Noise(P, 1700)) return Meadow;
         if (Forest > 0.8f)
         {
             // Alders along the low wooded banks, a ragged strip 2-16 m wide.
@@ -159,7 +177,7 @@ namespace
             return Mixed;
         }
         if (Forest > 0.2f) return Edge;
-        const float Cover = VillageLawnCover(P, Inland, Forest);
+        const float Cover = VillageLawnCover(P, Inland);
         if (Cover > 0.53f + 0.42f * Noise(P, 490.0f)) return VillageLawn;
         return Meadow;
     }
@@ -242,7 +260,7 @@ FString ULakeBiomeLibrary::BuildBiomeMap(const FString& PackagePath, FVector4 Re
             if (bLawnCoverage)
             {
                 const float Shore = LakeMap::ShoreDistance(P.X, P.Y);
-                const float Cover = Clearing(P, Shore) ? 0.0f : VillageLawnCover(P, -Shore, LakeMap::ForestAmount(P));
+                const float Cover = VillageLawnCover(P, -Shore);
                 const uint8 Value = FMath::RoundToInt(FMath::Clamp(Cover, 0.0f, 1.0f) * 255.0f);
                 Pixels[Row * Width + Column] = FColor(Value, Value, Value, 255);
                 continue;
@@ -322,6 +340,16 @@ namespace
 void ULakeBiomeLibrary::GeneratePCGComponent(UPCGComponent* Component, bool bForce)
 {
     if (Component) Component->GenerateLocal(bForce);
+}
+
+TArray<FTransform> ULakeBiomeLibrary::WindTreeTransforms(UInstancedSkinnedMeshComponent* Trees)
+{
+    TArray<FTransform> Result;
+    if (!Trees) return Result;
+    Result.Reserve(Trees->GetInstanceCount());
+    for (const FSkinnedMeshInstanceData& Instance : Trees->GetInstanceData())
+        Result.Add(FTransform(Instance.Transform) * Trees->GetComponentTransform());
+    return Result;
 }
 
 AActor* ULakeBiomeLibrary::BakeInstances(AActor* Source, const FString& Label)
@@ -488,4 +516,62 @@ bool ULakeBiomeLibrary::SetPropertyText(UObject* Object, const FString& Name, co
 #endif
     Object->MarkPackageDirty();
     return Rest != nullptr;
+}
+
+FVector2D ULakeBiomeLibrary::PlantingMask(float X, float Y)
+{
+    const FVector2D P(X,Y);
+    return {Margin(P*.01, Woods), MeadowWeight(P)};
+}
+
+TArray<FVector4> ULakeBiomeLibrary::FishingBanks()
+{
+    TArray<FVector4> Out;
+    for (const auto& S : LakeMap::Spots())
+        Out.Emplace(S.Location.X,S.Location.Y,S.Outward.X,S.Outward.Y);
+    return Out;
+}
+
+bool ULakeBiomeLibrary::BankAccessReserved(float X, float Y)
+{
+    const FVector2D P(X,Y);
+    if (LakeMap::PathAmount(P)>.10f || LakeMap::StreamDistance(P)<160 || LakeMap::VillagePaved(P,65)) return true;
+    static const auto Outbuildings = ALakeVillage::YardExclusions();
+    for (const FVector& B : Outbuildings)
+        if (FVector2D::DistSquared(P,FVector2D(B)) < FMath::Square(B.Z+65)) return true;
+    for (const auto& Bridge : LakeMap::Footbridges())
+        if (SegmentDistance(P, Bridge.A, Bridge.B) < 160) return true;
+    return FVector2D::Distance(P,LakeMap::Landing().Location) < 400;
+}
+
+bool ULakeBiomeLibrary::AddBankInstances(AActor* Owner, UStaticMesh* Mesh, const TArray<FTransform>& Plants, int32 Cull)
+{
+#if WITH_EDITOR
+    if (!Owner || !Mesh || Plants.IsEmpty()) return false;
+    if (!Owner->GetRootComponent())
+    {
+        auto* Root = NewObject<USceneComponent>(Owner, TEXT("Root"), RF_Transactional);
+        Root->SetMobility(EComponentMobility::Static);
+        Owner->SetRootComponent(Root);
+        Owner->AddInstanceComponent(Root);
+        Root->RegisterComponent();
+    }
+    auto* Group = NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner, NAME_None, RF_Transactional);
+    Group->SetMobility(EComponentMobility::Static);
+    Group->SetStaticMesh(Mesh);
+    Group->SetupAttachment(Owner->GetRootComponent());
+    Group->SetCollisionProfileName(TEXT("NoCollision"));
+    Group->SetCullDistances(Cull*4/5, Cull);
+    Group->SetCastShadow(Cull >= 9000);
+    Group->bAffectDistanceFieldLighting = false;
+    Group->bAffectDynamicIndirectLighting = false;
+    Group->SetEvaluateWorldPositionOffset(true);
+    Owner->AddInstanceComponent(Group);
+    Group->RegisterComponent();
+    Group->AddInstances(Plants, false, true, false);
+    Owner->MarkPackageDirty();
+    return Group->GetInstanceCount() == Plants.Num();
+#else
+    return false;
+#endif
 }

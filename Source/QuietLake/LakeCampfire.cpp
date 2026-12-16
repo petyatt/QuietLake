@@ -1,6 +1,7 @@
 #include "LakeCampfire.h"
 #include "Components/BoxComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/PointLightComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
@@ -27,10 +28,10 @@ ALakeCampfire::ALakeCampfire()
     Interaction->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     Interaction->SetCanEverAffectNavigation(false);
 
-    Stones = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Stones"));
-    Logs = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Logs"));
+    Hearth = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hearth"));
+    Hearth->SetRelativeLocation(FVector(0, 0, -30));
     Flames = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Flames"));
-    UPrimitiveComponent* Visuals[] = {Stones, Logs, Flames};
+    UPrimitiveComponent* Visuals[] = {Hearth, Flames};
     for (UPrimitiveComponent* Component : Visuals)
     {
         Component->SetupAttachment(Interaction);
@@ -60,26 +61,8 @@ void ALakeCampfire::BeginPlay()
     Super::BeginPlay();
     if (GetNetMode() == NM_DedicatedServer) return;
 
-    Stones->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Bottom/SM_Pebble_FlatOval.SM_Pebble_FlatOval")));
-    Logs->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
-    Logs->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_OldBark.M_OldBark")));
-    FRandomStream Layout(417);
-    for (int32 Stone = 0; Stone < 11; ++Stone)
-    {
-        const float Angle = Stone * UE_TWO_PI / 11.0f;
-        const FVector Side(FMath::Cos(Angle), FMath::Sin(Angle), 0);
-        FVector Location = GetActorLocation() + Side * Layout.FRandRange(36.0f, 41.0f);
-        Location.Z = LakeMap::Ground(Location.X, Location.Y) - 2;
-        const FVector Scale(Layout.FRandRange(0.47f, 0.65f), Layout.FRandRange(0.48f, 0.58f), Layout.FRandRange(0.65f, 0.96f));
-        Stones->AddInstance(FTransform(FRotator(0, FMath::RadiansToDegrees(Angle) + 90, 0), Location, Scale), true);
-    }
-    for (int32 Log = 0; Log < 5; ++Log)
-    {
-        const float Yaw = 23.0f + Log * 73.0f;
-        const FVector Base = FRotator(0, Yaw, 0).Vector() * 11;
-        Logs->AddInstance(FTransform(FRotator(55 + Log * 3, Yaw, 0), Base + FVector(0, 0, -21 + (Log % 2) * 4),
-            FVector(0.10f, 0.10f, Layout.FRandRange(0.39f, 0.52f))));
-    }
+    // Attach the ring to the replicated interaction target. No second, decorative fire.
+    Hearth->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Camp/SM_Camp_FireRing.SM_Camp_FireRing")));
 
     if (UMaterialInterface* Flame = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Campfire/M_CampfireFlame.M_CampfireFlame")))
     {

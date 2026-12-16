@@ -19,6 +19,10 @@ FOLDER = '/Game/Plants/Shore'
 only = [n for n in os.environ.get('QUIETLAKE_SHORE', '').split(',') if n]
 if '-VillageMeadowOnly' in unreal.SystemLibrary.get_command_line():
     PLANTS = only = ['VillageDaisy','VillageCornflower','VillageButtercup','VillageClover','VillageFescue','VillageTimothy']
+if '-BankHerbs' in unreal.SystemLibrary.get_command_line():
+    PLANTS = only = ['BankFern','Dock','Nettle','Dandelion','Yarrow','WhiteClover']
+if '-PierPlants' in unreal.SystemLibrary.get_command_line():
+    PLANTS = only = ['PierIris','PierTuft','PierLoosestrife','PierMeadowsweet']
 grass = unreal.load_asset('/Game/Plants/M_GrassBlades')
 floating = unreal.load_asset('/Game/Plants/M_Plant')
 if not grass or not floating:

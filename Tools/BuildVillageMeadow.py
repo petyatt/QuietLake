@@ -75,8 +75,8 @@ def bake():
     if not world or not graph:
         raise RuntimeError('Missing map or graph')
     previous = [a for a in actors.get_all_level_actors() if a.actor_has_tag(TAG)]
-    volume = actors.spawn_actor_from_class(u.PCGVolume, u.Vector(4700, 13000, 850))
-    volume.set_actor_scale3d(u.Vector(150, 130, 40))
+    volume = actors.spawn_actor_from_class(u.PCGVolume, u.Vector(-3000, 13000, 850))
+    volume.set_actor_scale3d(u.Vector(245, 150, 40))
     pcg = volume.get_component_by_class(u.PCGComponent)
     pcg.set_editor_property('generation_trigger', u.PCGComponentGenerationTrigger.GENERATE_ON_DEMAND)
     pcg.set_editor_property('regenerate_in_editor', False)

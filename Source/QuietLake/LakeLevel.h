@@ -63,6 +63,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Lake|Level")
     static int32 RebuildLandWithoutBrush();
 
+    /** In-place editor patch of dry ground at Camp. Returns changed cells, zero if already
+     *  applied, or -1 on any discrepancy. Tools/ApplyCampBank.py owns the save and rebake. */
+    UFUNCTION(BlueprintCallable, Category = "Lake|Level")
+    static int32 ApplyCampBank();
+
     /** Writes the landscape's final heights (with the carving) to Content/<LakeMap::BakedGroundFile>,
      *  which LakeMap::Ground then reads on every machine and in the tests. Returns the cells written. */
     UFUNCTION(BlueprintCallable, Category = "Lake|Level")

@@ -48,6 +48,26 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Lake|Biomes")
     static FString BuildBiomeMap(const FString& PackagePath, FVector4 Rect, int32 Width = 2048, int32 Height = 2048, bool bLawnCoverage = false);
 
+    /** Signed distance to the forest boundary in metres, and meadow coverage (0..1). */
+    UFUNCTION(BlueprintCallable, Category="Lake|Biomes")
+    static FVector2D PlantingMask(float X, float Y);
+
+    /** Bank anchors in cm and their land-facing unit vectors, in Spots() order. */
+    UFUNCTION(BlueprintCallable, Category="Lake|Biomes")
+    static TArray<FVector4> FishingBanks();
+
+    UFUNCTION(BlueprintCallable, Category="Lake|Biomes")
+    static bool BankAccessReserved(float X, float Y);
+
+    /** Store one batch on the editor's bank actor without running a spawner every game. */
+    UFUNCTION(BlueprintCallable, Category="Lake|Biomes")
+    static bool AddBankInstances(AActor* Owner, UStaticMesh* Mesh, const TArray<FTransform>& Plants, int32 Cull);
+
+    /** World transforms for replanting the baked wind forest after a Landscape edit.
+     *  Primitive instance IDs do not round-trip through the editor Python bindings. */
+    UFUNCTION(BlueprintCallable, Category = "Lake|Biomes")
+    static TArray<FTransform> WindTreeTransforms(class UInstancedSkinnedMeshComponent* Trees);
+
     /** Copies every instanced mesh of Source (the Biome Core actor after generating) into hierarchical
      *  instanced meshes of a new plain actor labelled Label (one per mesh, with the same collision, cull
      *  distances and shadows), so the level keeps the plants without the biome actors and their PCG

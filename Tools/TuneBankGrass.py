@@ -14,7 +14,19 @@ def tune_blades(material):
         raise RuntimeError('Unexpected blade material graph: ' + material.get_path_name())
     if material.get_name() == 'M_GrassBlades':
         code = colour.get_editor_property('code')
-        colour.set_editor_property('code', code.replace('return C * 0.45 * lerp', 'return C * 0.60 * lerp'))
+        # Thin vertical blades should collect the light falling on the sward, including their backs.
+        for factor in ('0.45', '0.60'):
+            code = code.replace('return C * '+factor+' * lerp', 'return C * 0.73 * lerp')
+        colour.set_editor_property('code', code)
+        normal = lib.get_material_property_input_node(material, prop.MP_NORMAL)
+        if normal is None:
+            normal = lib.create_material_expression(material, unreal.MaterialExpressionConstant3Vector)
+        if not isinstance(normal, unreal.MaterialExpressionConstant3Vector):
+            raise RuntimeError('Unexpected grass normal input')
+        normal.set_editor_property('constant', unreal.LinearColor(0., 0., 1., 1.))
+        material.set_editor_property('tangent_space_normal', False)
+        if not lib.connect_material_property(normal, '', prop.MP_NORMAL):
+            raise RuntimeError('Cannot set grass normals')
     material.set_editor_property('two_sided', True)
     material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
     rough.set_editor_property('code', 'return lerp(0.92, 0.78, saturate(Wt));')

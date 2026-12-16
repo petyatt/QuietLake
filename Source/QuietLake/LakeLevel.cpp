@@ -17,6 +17,8 @@
 #include "LandscapeProxy.h"
 #include "LandscapeSettings.h"
 #include "LandscapeEdit.h"
+#include "LandscapeEditLayer.h"
+#include "LandscapeComponent.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "UObject/Package.h"
 #include "Curves/CurveFloat.h"
@@ -153,9 +155,9 @@ AActor* ULakeLevelLibrary::BuildLandscape(UMaterialInterface* Material, const TA
     const int32 SizeX = CountX * ComponentQuads + 1, SizeY = CountY * ComponentQuads + 1;
     TArray<uint16> Heights;
     Heights.SetNumUninitialized(SizeX * SizeY);
-    // The designed ground (not a bake of an earlier build), in parallel.
+    // Keep the imported relief intact. Only the procedural fallback needs carving.
     LakeMap::ShoreDistance(0, 0);
-    LakeMap::Ground(0, 0);
+    const bool bImported = LakeMap::HasBakedGround();
     ParallelFor(SizeY, [&](int32 Y)
     {
         for (int32 X = 0; X < SizeX; ++X)
@@ -164,7 +166,7 @@ AActor* ULakeLevelLibrary::BuildLandscape(UMaterialInterface* Material, const TA
             // Inside the waterline the ground is flat just under the water: the Water lake carves the
             // bowl into it (its brush only lowers, see SpawnLake).
             const float Z = LakeMap::DesignGround(P.X, P.Y);
-            Heights[Y * SizeX + X] = EncodeHeight(LakeMap::ShoreDistance(P.X, P.Y) > 0 ? FMath::Max(Z, LakeMap::SurfaceZ - 5) : Z);
+            Heights[Y * SizeX + X] = EncodeHeight(!bImported && LakeMap::ShoreDistance(P.X, P.Y) > 0 ? FMath::Max(Z, LakeMap::SurfaceZ - 5) : Z);
         }
     });
     return CreateLandscape(World, Material, LayerInfos, Heights);
@@ -442,7 +444,7 @@ AActor* ULakeLevelLibrary::SpawnLake(float ChannelDepth, float RampWidth, float 
     if (Area < 0) Algo::Reverse(Local);
     Lake->GetWaterSpline()->ResetSpline(Local);
     UWaterBodyComponent* Body = Lake->GetWaterBodyComponent();
-    Body->bAffectsLandscape = true;
+    Body->bAffectsLandscape = !LakeMap::HasBakedGround();
     Body->CurveSettings.bUseCurveChannel = true;
     Body->CurveSettings.ChannelDepth = ChannelDepth;
     Body->CurveSettings.CurveRampWidth = RampWidth;
@@ -494,6 +496,7 @@ int32 ULakeLevelLibrary::SpawnShallows(float MaxDesignDepth, float MinBankDistan
     UWorld* World = EditorWorld();
     if (!World) return 0;
     for (TActorIterator<AWaterBodyIsland> It(World); It; ++It) It->Destroy();
+    if (LakeMap::HasBakedGround()) return 0; // Shelves are already part of the grid.
     // The flats of the designed bed: shallower than MaxDesignDepth and at least MinBankDistance out.
     const TArray<TArray<FVector2D>> Loops = Contours(LakeMap::LakeBounds().ExpandBy(500), 200.0f, [=](float X, float Y)
     {
@@ -689,6 +692,106 @@ float ULakeLevelLibrary::UpdateLandscape()
 #endif
 }
 
+int32 ULakeLevelLibrary::ApplyCampBank()
+{
+#if WITH_EDITOR
+    auto Reject = [](const TCHAR* Why)
+    {
+        UE_LOG(LogTemp, Error, TEXT("CAMP_BANK rejected: %s"), Why);
+        return -1;
+    };
+    UWorld* World = EditorWorld();
+    if (!World || World->GetOutermost()->GetName() != TEXT("/Game/Maps/Lake"))
+        return Reject(TEXT("load /Game/Maps/Lake in the editor"));
+    TActorIterator<ALandscape> It(World);
+    if (!It) return Reject(TEXT("landscape not found"));
+    ALandscape* Land = *It;
+    ULandscapeInfo* Info = Land->GetLandscapeInfo();
+    int32 X0, Y0, X1, Y1;
+    if (!Info || !Info->GetLandscapeExtent(X0, Y0, X1, Y1)) return Reject(TEXT("landscape extent"));
+    const int32 W = X1 - X0 + 1, H = Y1 - Y0 + 1;
+    const FTransform T = Land->GetActorTransform();
+    const FVector Origin = T.TransformPosition(FVector(X0, Y0, 0));
+    struct FHeader { char Magic[4]; int32 Width, Height; float MinX, MinY, Step, ZScale, ZOffset; } Header;
+    static_assert(sizeof(Header) == 32);
+    TArray<uint8> Before, Target;
+    if (!FFileHelper::LoadFileToArray(Before, *(FPaths::ProjectContentDir() / LakeMap::BakedGroundFile)) ||
+        !FFileHelper::LoadFileToArray(Target, *(FPaths::ProjectSavedDir() / TEXT("Camp01/Work/CampGround.bin"))) ||
+        Before.Num() != 32 + W * H * 2 || Target.Num() != Before.Num() ||
+        FMemory::Memcmp(Before.GetData(), Target.GetData(), sizeof(Header)) != 0)
+        return Reject(TEXT("missing ground or different grid"));
+    FMemory::Memcpy(&Header, Before.GetData(), sizeof(Header));
+    if (FMemory::Memcmp(Header.Magic, "QLG1", 4) || W != Header.Width || H != Header.Height ||
+        Header.MinX != Origin.X || Header.MinY != Origin.Y || Header.Step != T.GetScale3D().X ||
+        Header.Step != T.GetScale3D().Y || Header.ZScale != T.GetScale3D().Z / 128.0 ||
+        Header.ZOffset != Origin.Z - Header.ZScale * 32768.0 || !LakeMap::HasBakedGround())
+        return Reject(TEXT("QLG1 transform does not match this landscape"));
+
+    // Compare the *whole* stored terrain before and after. Editing the bottom or a second
+    // bank, or importing an old copy of the level on top of new sculpting, must fail.
+    const auto* Old = reinterpret_cast<const uint16*>(Before.GetData() + sizeof(Header));
+    const auto* New = reinterpret_cast<const uint16*>(Target.GetData() + sizeof(Header));
+    auto Matches = [&](const uint16* Expected)
+    {
+        TArray<uint16> Actual;
+        Actual.SetNumZeroed(W * H);
+        FLandscapeEditDataInterface Read(Info, FGuid());
+        Read.GetHeightDataFast(X0, Y0, X1, Y1, Actual.GetData(), W);
+        return FMemory::Memcmp(Actual.GetData(), Expected, W * H * sizeof(uint16)) == 0;
+    };
+    Land->ForceUpdateLayersContent();
+    if (!Matches(Old)) return Reject(TEXT("current landscape differs from LakeGround.bin"));
+    const FVector2D Camp = LakeMap::Spots()[0].Location;
+    int32 MinX = W, MaxX = -1, MinY = H, MaxY = -1, Count = 0;
+    for (int32 I = 0; I < W * H; ++I)
+    {
+        if (New[I] == Old[I]) continue;
+        const int32 X = I % W, Y = I / W;
+        const FVector2D P = FVector2D(Origin) + FVector2D(X, Y) * Header.Step;
+        if (FVector2D::DistSquared(P, Camp) > 2200.0 * 2200.0 ||
+            FMath::Min(Old[I], New[I]) * Header.ZScale + Header.ZOffset <= LakeMap::SurfaceZ)
+            return Reject(TEXT("change outside dry land within 22 m of Camp"));
+        MinX = FMath::Min(MinX, X); MaxX = FMath::Max(MaxX, X);
+        MinY = FMath::Min(MinY, Y); MaxY = FMath::Max(MaxY, Y);
+        ++Count;
+    }
+    if (!Count) return 0;
+    const ULandscapeEditLayerBase* Base = Land->GetEditLayer(0);
+    if (!Base || Base->IsLocked()) return Reject(TEXT("missing or locked base edit layer"));
+
+    // Edit only the local rectangle on the existing base layer. Keep water actors, paint
+    // layers, all other components and the landscape GUID intact.
+    const int32 Stride = MaxX - MinX + 1;
+    TArray<uint16> Patch;
+    Patch.SetNumZeroed(Stride * (MaxY - MinY + 1));
+    {
+        FLandscapeEditDataInterface Edit(Info, Base->GetGuid());
+        Edit.GetHeightDataFast(X0 + MinX, Y0 + MinY, X0 + MaxX, Y0 + MaxY, Patch.GetData(), Stride);
+        for (int32 Y = MinY; Y <= MaxY; ++Y)
+            for (int32 X = MinX; X <= MaxX; ++X)
+            {
+                const int32 I = Y * W + X;
+                if (New[I] == Old[I]) continue;
+                uint16& Value = Patch[(Y - MinY) * Stride + X - MinX];
+                if (Value != Old[I]) return Reject(TEXT("base layer differs from final height at Camp"));
+                Value = New[I];
+            }
+        TSet<ULandscapeComponent*> Affected;
+        if (!Edit.GetComponentsInRegion(X0 + MinX, Y0 + MinY, X0 + MaxX, Y0 + MaxY, &Affected))
+            return Reject(TEXT("no affected landscape component"));
+        Land->Modify();
+        for (ULandscapeComponent* Component : Affected) Component->RequestHeightmapUpdate(true, true, true);
+        Edit.SetHeightData(X0 + MinX, Y0 + MinY, X0 + MaxX, Y0 + MaxY, Patch.GetData(), Stride, false);
+    }
+    Land->ForceUpdateLayersContent();
+    if (!Matches(New)) return Reject(TEXT("merged heights differ from requested terrain, do not save"));
+    UE_LOG(LogTemp, Display, TEXT("CAMP_BANK updated %d dry vertices in %d x %d, full grid verified"), Count, Stride, MaxY - MinY + 1);
+    return Count;
+#else
+    return -1;
+#endif
+}
+
 int32 ULakeLevelLibrary::BakeGround()
 {
 #if WITH_EDITOR
@@ -774,6 +877,7 @@ int32 ULakeLevelLibrary::SpawnStreams(float Depth)
         }
         // A narrow channel cut into the existing stream bed, only lowering the ground.
         UWaterBodyComponent* Body = River->GetWaterBodyComponent();
+        Body->bAffectsLandscape = !LakeMap::HasBakedGround();
         Body->CurveSettings.ChannelDepth = Depth;
         Body->CurveSettings.CurveRampWidth = Stream.Width * 0.4f;
         FWaterBodyHeightmapSettings& Carve = Body->WaterHeightmapSettings;

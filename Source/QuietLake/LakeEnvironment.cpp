@@ -1,14 +1,15 @@
 #include "LakeGame.h"
 #include "LakeCampfire.h"
 #include "LakeMap.h"
+#include "LakePier.h"
 #include "LakeBottom.h"
+#include "LakeBiomes.h"
 #include "LakeWindTest.h"
 #include "LakeVillage.h"
 #include "Components/BoxComponent.h"
 #include "LakeWeather.h"
 #include "LandscapeProxy.h"
 #include "Engine/CollisionProfile.h"
-#include "LandscapeComponent.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
@@ -17,6 +18,7 @@
 #include "LakeBirds.h"
 #include "LakeDucks.h"
 #include "LakeRod.h"
+#include "LakeRodCase.h"
 #include "Async/ParallelFor.h"
 #include "ProceduralMeshComponent.h"
 #include "KismetProceduralMeshLibrary.h"
@@ -29,7 +31,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
-#include "Components/TextRenderComponent.h"
+#include "LakeBanks.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -118,6 +120,66 @@ FLinearColor ALakeEnvironment::TerrainLayers(const FVector2D& P)
     // so they read as earth banks, not sand dunes.
     const FLinearColor Natural(Meadow * (1 - Bare) * Worn * (1 - Sand), (Forest * (1 - Bare) * Worn + 0.65f * Bare) * (1 - Sand), 0.35f * Bare * (1 - Sand));
     return FMath::Lerp(Natural, FLinearColor(0,.65f,.3f), LakeMap::SiltShelfAmount(P));
+}
+
+namespace
+{
+    // A static, uneven skirt for the distant edge of the wind-animated PCG forest.
+    // Only rasterize it near the viewer. Keep the understory grounded with
+    // local shadows, without adding the backdrop to ray tracing or distance fields.
+    void PlantForestRim(ALakeEnvironment* Owner)
+    {
+        const TCHAR* Species[] = {TEXT("Spruce_A"),TEXT("Spruce_B"),TEXT("Birch_B"),
+            TEXT("Shrub_A"),TEXT("Shrub_B")};
+        TArray<FTransform> Instances[UE_ARRAY_COUNT(Species)];
+        FRandomStream Rng(274932);
+        FRandomStream Thin(20261216);
+        // Extend just the silhouette beyond the surveyed edge, following the same polygon.
+        // The nearer band breaks up views between trunks at the height of a walking camera.
+        for (int Y=-29500; Y<=38800; Y+=540)
+        for (int X=-59100; X<=54000; X+=540)
+        {
+            const FVector2D P(X+Rng.FRandRange(-242,242), Y+Rng.FRandRange(-242,242));
+            const auto Mask = ULakeBiomeLibrary::PlantingMask(P.X,P.Y);
+            const float Edge = Mask.X + 10.f * FMath::PerlinNoise2D(P/2050.);
+            if (Edge < -32.f || Edge > 47.f || Mask.Y > .03 || LakeMap::StreamDistance(P) < 430
+                || LakeMap::ShoreDistance(P.X,P.Y) > -1650 || LakeMap::PathAmount(P) > .05f
+                || LakeMap::SpotAmount(P) > 0 || LakeMap::VillagePaved(P,240)) continue;
+            const bool bTree = Rng.FRand() < FMath::Lerp(.64f,.13f,FMath::SmoothStep(-8.f,39.f,Edge));
+            const int32 Kind = bTree ? (Rng.FRand()<.16f ? 2 : Rng.RandRange(0,1)) : Rng.RandRange(3,4);
+            const float H = LakeMap::Ground(P.X,P.Y);
+            const float Inner = FMath::SmoothStep(4.f,38.f,Edge);
+            const float Scale = bTree ? Rng.FRandRange(.56f,1.04f) :
+                Rng.FRandRange(.58f,1.15f) * (1.f - .40f*Inner);
+            const float Width = Scale * Rng.FRandRange(1.07f,1.42f);
+            const float Turn = Rng.FRandRange(-180,180);
+            if (Thin.FRand() < Inner * .56f) continue;
+            Instances[Kind].Emplace(FRotator(0,Turn,0),
+                FVector(P,H - (bTree ? 42.f : 17.f)),FVector(Width,Width,Scale));
+        }
+        for (int32 I=0; I<UE_ARRAY_COUNT(Species); ++I)
+        {
+            const FString Path = FString::Printf(TEXT("/Game/Plants/PV/SM_PV_%s.SM_PV_%s"),Species[I],Species[I]);
+            auto* Tree = LoadObject<UStaticMesh>(nullptr,*Path);
+            if (!Tree || Instances[I].IsEmpty()) continue;
+            auto* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner);
+            C->SetupAttachment(Owner->GetRootComponent());
+            C->SetStaticMesh(Tree);
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            C->SetCanEverAffectNavigation(false);
+            C->SetCastShadow(I>=3);
+            C->SetVisibleInRayTracing(false);
+            C->SetEvaluateWorldPositionOffset(false);
+            C->bAffectDistanceFieldLighting = false;
+            C->bAffectDynamicIndirectLighting = false;
+            C->SetCullDistances(I<3 ? 13500 : 9600, I<3 ? 17700 : 13100);
+            Owner->AddInstanceComponent(C);
+            C->RegisterComponent();
+            C->AddInstances(Instances[I],false,true,false);
+            UE_LOG(LogTemp,Display,TEXT("QUIET_LAKE_RIM %s count=%d size=%s"),
+                Species[I],Instances[I].Num(),*Tree->GetBoundingBox().GetSize().ToString());
+        }
+    }
 }
 
 void ALakeEnvironment::BeginPlay()
@@ -291,13 +353,13 @@ void ALakeEnvironment::BeginPlay()
         constexpr float ChunkSize = 6400.0f;
         UMaterialInterface* TerrainMaterial = Material(TEXT("M_TerrainScanned"));
         int32 Chunks = 0, Vertices1 = 0;
-        auto BuildChunk = [&](float CX, float CY, float W, float Hh, bool ReplaceLandscape)
+        auto BuildChunk = [&](float CX, float CY, float W, float Hh)
             {
                 // Detail by the distance to the water: the banks, the shallows and the faces of the hills near it are fine.
                 float Near = TNumericLimits<float>::Max();
                 for (float Y = CY; Y <= CY + Hh; Y += 400)
                     for (float X = CX; X <= CX + W; X += 400) Near = FMath::Min(Near, FMath::Abs(LakeMap::ShoreDistance(X, Y)));
-                const float Step = ReplaceLandscape || Near < 6000 ? 100.0f : Near < 18000 ? 200.0f : 400.0f;
+                const float Step = Near < 6000 ? 100.0f : Near < 18000 ? 200.0f : 400.0f;
                 const int32 NX = FMath::RoundToInt(W / Step), NY = FMath::RoundToInt(Hh / Step);
                 TArray<FVector> Verts, Normals;
                 TArray<FVector2D> UVs;
@@ -347,7 +409,7 @@ void ALakeEnvironment::BeginPlay()
                 auto* Terrain = NewObject<UProceduralMeshComponent>(this);
                 Terrain->SetupAttachment(RootComponent);
                 Terrain->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-                Terrain->bUseAsyncCooking = !ReplaceLandscape;
+                Terrain->bUseAsyncCooking = true;
                 Terrain->RegisterComponent();
                 AddInstanceComponent(Terrain);
                 Terrain->CreateMeshSection_LinearColor(0, Verts, Triangles, Normals, UVs, Colors, Tangents, true);
@@ -356,40 +418,17 @@ void ALakeEnvironment::BeginPlay()
                 Vertices1 += Verts.Num();
                 return Terrain;
             };
-        if (bLevelGround)
-        {
-            // Replace whole affected 1 m landscape tiles so a deeper hole has neither an old
-            // surface above it nor an invisible collision floor. All five patches fade to the bake.
-            for (TActorIterator<ALandscapeProxy> It(GetWorld()); It; ++It)
-                for (ULandscapeComponent* Tile : It->LandscapeComponents)
-                {
-                    const FVector Origin = Tile->GetComponentLocation();
-                    const float Width = Tile->ComponentSizeQuads * Tile->GetComponentScale().X;
-                    const FVector2D Min(Origin);
-                    if (!LakeMap::BedPatchesIntersect(FBox2D(Min, Min + FVector2D(Width, Width)))) continue;
-                    auto* Replacement = BuildChunk(Origin.X, Origin.Y, Width, Width, true);
-                    const FVector2D Probe = Min + FVector2D(Width * 0.5);
-                    const float Height = Ground(Probe);
-                    FHitResult Hit;
-                    if (!Replacement->LineTraceComponent(Hit, FVector(Probe, Height + 250),
-                            FVector(Probe, Height - 250), FCollisionQueryParams(SCENE_QUERY_STAT(LakeTerrainReplacement))))
-                    {
-                        // Leave the landscape intact if the runtime mesh has no usable collision.
-                        Replacement->DestroyComponent();
-                        UE_LOG(LogTemp, Warning, TEXT("Keeping lake landscape tile at %s because replacement collision is unavailable"), *Min.ToString());
-                        continue;
-                    }
-                    Tile->SetVisibility(false);
-                    if (auto* OldBed = Tile->GetCollisionComponent()) OldBed->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                }
-        }
-        else
+        if (!bLevelGround)
             for (float CY = Bounds.Min.Y; CY < Bounds.Max.Y - 1; CY += ChunkSize)
                 for (float CX = Bounds.Min.X; CX < Bounds.Max.X - 1; CX += ChunkSize)
-                    BuildChunk(CX, CY, FMath::Min(ChunkSize, (float)Bounds.Max.X - CX), FMath::Min(ChunkSize, (float)Bounds.Max.Y - CY), false);
+                    BuildChunk(CX, CY, FMath::Min(ChunkSize, (float)Bounds.Max.X - CX), FMath::Min(ChunkSize, (float)Bounds.Max.Y - CY));
         if (FParse::Param(FCommandLine::Get(), TEXT("VerifyLakeBed")))
         {
-            const FVector Samples[] = {{-23600,0,500},{10600,-1200,400},{-11600,9600,450},{-6800,4500,280},{10800,2000,85}};
+            const FVector Samples[] = {
+                {-23600,0,860}, {-13900,-5400,680}, {-11600,9600,450},
+                {-1200,-9600,720}, {10600,-1200,630}, {20600,-1900,550},
+                {7000,-800,180}, {17500,1900,185}, {-6800,4500,280}
+            };
             for (const FVector& P : Samples)
             {
                 TArray<FHitResult> Hits;
@@ -465,7 +504,6 @@ void ALakeEnvironment::BeginPlay()
     Water->bAffectDynamicIndirectLighting = false;
     auto* Bark = Group(TEXT("Cylinder"), TEXT("M_OldBark"), true);    // piles, snags, stakes, logs
     auto* Wood = Group(TEXT("Cube"), TEXT("M_WeatheredWood"), true);
-    auto* Metal = Group(TEXT("Cylinder"), TEXT("M_Metal"), true);
     auto* Burrows = Group(TEXT("Sphere"), TEXT("M_OldBark"), false);     // sand martins' holes in the clay
     Burrows->SetCastShadow(false);
     // Plants, stones and wood about the lake are no longer placed here: on the lake level they come from
@@ -513,6 +551,9 @@ void ALakeEnvironment::BeginPlay()
 
     }
 
+    if (GetNetMode() != NM_DedicatedServer && FApp::CanEverRender())
+        PlantForestRim(this);
+
     // --- water lilies: patches of floating leaves (Tools/GenerateShorePlants.py, about a square metre
     // each) over LakeMap's lily beds, some with white lilies in bloom, and the yellow brandy-bottle in
     // the yellow beds. They float at the water level, where Biome Core (it samples the bed) cannot put
@@ -524,7 +565,10 @@ void ALakeEnvironment::BeginPlay()
             Component->SetupAttachment(RootComponent);
             Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Plants/Shore/SM_%s.SM_%s"), Name, Name)));
             Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Component->SetCullDistances(20000, 26000);
+            // Small floating leaves are sub-pixel at the far bank. Keep near shadows,
+            // but do not rebuild thousands of ray tracing instances for these flat pads.
+            Component->SetCullDistances(10500, 14800);
+            Component->SetVisibleInRayTracing(false);
             Component->bAffectDistanceFieldLighting = false;
             Component->bAffectDynamicIndirectLighting = false;
             Component->RegisterComponent();
@@ -555,6 +599,70 @@ void ALakeEnvironment::BeginPlay()
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_LILIES %d patches in %d beds"), Patches, LakeMap::LilyBeds().Num());
     }
 
+    // The fishing position for the village pier is beyond the shoreline. Keep the deck aligned with OnPier().
+    if (UStaticMesh* PierMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Village/Lakeside/SM_Pier.SM_Pier")))
+    {
+        const float DeckZ = LakeMap::SurfaceZ + 85.0f;
+        const float Yaw = YawOf(Pier.Dir);
+        const FVector2D Centre = Pier.Root + Pier.Dir * (Pier.Length * 0.5f);
+        const FVector Extent = PierMesh->GetBounds().BoxExtent;
+        auto* Deck = NewObject<UStaticMeshComponent>(this);
+        Deck->SetupAttachment(RootComponent);
+        Deck->SetStaticMesh(PierMesh);
+        if (auto* Finish = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Village/Lakeside/Pier/M_SeasonedPier.M_SeasonedPier")))
+            Deck->SetMaterial(0, Finish);
+        Deck->SetCollisionProfileName(TEXT("NoCollision"));
+        Deck->SetWorldTransform(FTransform(FRotator(0, Yaw, 0), FVector(Centre, DeckZ),
+            FVector(Pier.Length / (Extent.X * 2.0f), Pier.Width / (Extent.Y * 2.0f), 1.0f)));
+        AddInstanceComponent(Deck);
+        Deck->RegisterComponent();
+
+        // The walking surface bridges narrow seams between the scanned planks.
+        auto* WalkSurface = NewObject<UBoxComponent>(this, TEXT("VillagePierWalkSurface"));
+        WalkSurface->SetupAttachment(RootComponent);
+        WalkSurface->SetBoxExtent(FVector(Pier.Length * 0.5f, Pier.Width * 0.5f - 3.0f, 6.0f));
+        WalkSurface->SetCollisionProfileName(TEXT("BlockAll"));
+        WalkSurface->SetWorldLocationAndRotation(FVector(Centre, DeckZ - 6.0f), FRotator(0, Yaw, 0));
+        AddInstanceComponent(WalkSurface);
+        WalkSurface->RegisterComponent();
+
+        // A short timber ramp bridges the natural bank and the new deck.
+        const FVector2D Bank = Pier.Root - Pier.Dir * 250.0f;
+        const FVector RampStart(Bank, Ground(Bank) + 9.0f), RampEnd(Pier.Root + Pier.Dir * 10, DeckZ);
+        const FVector Slope = RampEnd - RampStart;
+        auto* RampSurface = NewObject<UBoxComponent>(this, TEXT("VillagePierRampSurface"));
+        RampSurface->SetupAttachment(RootComponent);
+        RampSurface->SetBoxExtent(FVector(Slope.Size() * .5, Pier.Width * .5, 4));
+        RampSurface->SetCollisionProfileName(TEXT("BlockAll"));
+        RampSurface->SetWorldLocationAndRotation((RampStart + RampEnd) * .5 - FVector(0, 0, 4), Slope.Rotation());
+        AddInstanceComponent(RampSurface);
+        RampSurface->RegisterComponent();
+        LakePier::Dress(this, RampStart, RampEnd);
+        if (FParse::Param(FCommandLine::Get(), TEXT("VerifyLakeBed")))
+        {
+            int32 Hits = 0;
+            for (float Along : { 50.0f, Pier.Length * 0.5f, Pier.Length - 50.0f })
+            {
+                const FVector Point(Pier.Root + Pier.Dir * Along, DeckZ);
+                FHitResult Hit;
+                if (GetWorld()->LineTraceSingleByChannel(Hit, Point + FVector(0,0,8), Point - FVector(0,0,8), ECC_Visibility)
+                    && Hit.GetComponent() == WalkSurface) ++Hits;
+            }
+            int32 RampHits = 0;
+            for (float Fraction : { .08f, .5f, .92f })
+            {
+                const FVector Point = FMath::Lerp(RampStart, RampEnd, Fraction);
+                FHitResult Hit;
+                if (GetWorld()->LineTraceSingleByChannel(Hit, Point + FVector(0,0,8), Point - FVector(0,0,8), ECC_Visibility)
+                    && Hit.GetComponent() == RampSurface) ++RampHits;
+            }
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_DECK ramp hits %d/3"), RampHits);
+            UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_DECK hits %d/3, ramp %.1f degrees, start %.1f cm, root ground %.1f cm"),
+                Hits, Slope.Rotation().Pitch, RampStart.Z, Ground(Pier.Root));
+        }
+    }
+    else
+        UE_LOG(LogTemp, Error, TEXT("QUIET_LAKE_LAKESIDE missing pier mesh"));
 
     // --- the west end: where an old weir once held the water. A ragged row of its rotten piles still
     // stands in the shallows, and an old boat lies upside down on the meadow bank. -------------------
@@ -704,69 +812,13 @@ void ALakeEnvironment::BeginPlay()
     UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_DETAILS streams %d (%d points), footbridges %d, stakes %d"),
         LakeMap::Streams().Num(), StreamPoints, LakeMap::Footbridges().Num(), LakeMap::Stakes().Num());
 
-    // --- fishing spots: boards at the water's edge and two rod stakes ------------------------------
-    for (const LakeMap::FSpot& Spot : LakeMap::Spots())
+    // The interaction, flame and ring share a single position on every machine.
+    LakeBanks::Dress(this);
+    if (GetNetMode() != NM_Client)
     {
-        if (!Spot.bBoards) continue;
-        // Timber belongs at the used, soft-bank landings; wild banks stay natural.
-        if (FCString::Strcmp(Spot.Name, TEXT("Лагерь")) != 0 && FCString::Strcmp(Spot.Name, TEXT("Заводь")) != 0
-            && FCString::Strcmp(Spot.Name, TEXT("Коряжник")) != 0 && FCString::Strcmp(Spot.Name, TEXT("Верховье")) != 0
-            && FCString::Strcmp(Spot.Name, TEXT("Отмель")) != 0 && FCString::Strcmp(Spot.Name, TEXT("Луговая бровка")) != 0) continue;
-        const FVector2D Along(-Spot.Outward.Y, Spot.Outward.X);
-        const float Yaw = YawOf(Spot.Outward);
-        // The boards lie on dry ground: on a gentle bank the first metre inland is still at the water
-        // level, and boards there read as floating in the shallows.
-        FVector2D Base = Spot.Location + Spot.Outward * 480.0f;
-        for (float D = 120.0f; D <= 480.0f; D += 20.0f)
-        {
-            const FVector2D P = Spot.Location + Spot.Outward * D;
-            if (Ground(P) >= LakeMap::SurfaceZ + 20.0f) { Base = P; break; }
-        }
-        for (int32 K = 0; K < 3; ++K)
-        {
-            const FVector2D P = Base + Spot.Outward * (K * 22);
-            Add(Wood, FVector(P, Ground(P) + 8), FVector(0.2f, 1.5f, 0.04f), FRotator(Random.FRandRange(-2, 2), Yaw + Random.FRandRange(-4, 4), 0));
-        }
-        UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_BOARDS %s: base (%.0f, %.0f) %.0f cm above the water, look from (%.0f, %.0f) yaw %.0f"),
-            Spot.Name, Base.X, Base.Y, Ground(Base) - LakeMap::SurfaceZ,
-            Base.X - Spot.Outward.X * 650.0f, Base.Y - Spot.Outward.Y * 650.0f, YawOf(-Spot.Outward));
-        for (float Sgn : { -1.0f, 1.0f })
-        {
-            const FVector2D P = Spot.Location - Spot.Outward * 30 + Along * Sgn * 70;
-            Add(Bark, FVector(P, Ground(P) + 10), FVector(0.07f, 0.07f, 0.9f), FRotator(Random.FRandRange(-5, 5), 0, Random.FRandRange(-5, 5)));
-        }
-        // A log to sit on a little way up the bank.
-        const FVector2D Seat = Spot.Location + Spot.Outward * 380 + Along * Random.FRandRange(-150, 150);
-        Add(Bark, FVector(Seat, Ground(Seat) + 18), FVector(0.36f, 0.36f, 1.7f), FRotator(90, Yaw + 90 + Random.FRandRange(-12, 12), 0));
-    }
-
-    // --- the angler's camp at the start spot: bench, tackle table, stool, bucket, logs and a sign ----
-    {
-        const FVector2D Right(-StartFacing.Y, StartFacing.X);
-        const float Yaw = YawOf(StartFacing);
-        auto At = [&](float Forward, float Side, float Up) { const FVector2D P = Start + StartFacing * Forward + Right * Side; return FVector(P, Ground(P) + Up); };
-        const FRotator Face(0, Yaw, 0);
-        for (float S : { 480.0f, 620.0f }) Add(Wood, At(-300, S, 30), FVector(0.12f, 0.12f, 0.6f), Face);
-        Add(Wood, At(-300, 550, 62), FVector(0.55f, 2, 0.12f), Face);
-        Add(Wood, At(-335, 550, 98), FVector(0.10f, 2, 0.6f), Face);
-        Add(Wood, At(-520, -580, 78), FVector(1.3f, 1, 0.12f), Face);
-        for (float F : { -570.0f, -470.0f }) for (float S : { -620.0f, -540.0f }) Add(Wood, At(F, S, 38), FVector(0.08f, 0.08f, 0.75f), Face);
-        Add(Metal, At(-440, -340, 18), FVector(0.28f, 0.28f, 0.38f), Face);
-        Add(Wood, At(-60, -430, 25), FVector(0.45f, 0.45f, 0.5f), Face);
-        if (GetNetMode() != NM_Client)
-            GetWorld()->SpawnActor<ALakeCampfire>(At(-160, -275, 30), Face);
-        for (int32 I = 0; I < 5; ++I) Add(Bark, At(-810 + (I % 3) * 26, 750, 15 + (I / 3) * 24), FVector(0.25f, 0.25f, 1.6f), FRotator(90, Yaw, 0));
-        Add(Wood, At(-800, -900, 80), FVector(0.12f, 0.12f, 1.6f), Face);
-        Add(Wood, At(-800, -900, 175), FVector(0.10f, 1.9f, 0.65f), Face);
-        auto* Sign = NewObject<UTextRenderComponent>(this);
-        Sign->SetupAttachment(RootComponent);
-        Sign->SetText(FText::FromString(TEXT("ТИХАЯ ЗАВОДЬ")));
-        Sign->SetHorizontalAlignment(EHTA_Center);
-        Sign->SetWorldSize(18);
-        Sign->SetTextRenderColor(FColor(235, 224, 180));
-        Sign->RegisterComponent();
-        AddInstanceComponent(Sign);
-        Sign->SetWorldLocationAndRotation(At(-793, -900, 168), Face);
+        const FVector2D P = LakeMap::Spots()[0].Location - StartFacing * LakeBanks::CampFire.X
+            + FVector2D(StartFacing.Y, -StartFacing.X) * LakeBanks::CampFire.Y;
+        GetWorld()->SpawnActor<ALakeCampfire>(FVector(P, Ground(P) + 30), FRotator(0, YawOf(StartFacing), 0));
     }
     UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_MAP lake=%.0fx%.0f m lily beds=%d snags=%d spots=%d, built in %.1f s"),
         LakeBox.GetSize().X / 100, LakeBox.GetSize().Y / 100, LakeMap::LilyBeds().Num(), LakeMap::Snags().Num(), LakeMap::Spots().Num(),
@@ -1094,6 +1146,28 @@ void ALakeEnvironment::BeginPlay()
             Eye = FVector(Bank.Location - Bank.Outward * 2600, LakeMap::SurfaceZ + 180);
             View = (FVector(Tree.Location, Ground(Tree.Location) + 450) - Eye).Rotation();
         }
+        else if (SceneView == TEXT("CampBank") || SceneView == TEXT("CampWalk") || SceneView == TEXT("CampCast"))
+        {
+            const auto& Site = LakeMap::Spots()[0];
+            const auto At = [&](double X, double Y) { return Site.Location + Site.Outward * X - Side * Y; };
+            if (SceneView == TEXT("CampBank"))
+            {
+                Eye = FVector(At(-875, 229), LakeMap::SurfaceZ + 300);
+                View = FRotator(-11, YawOf(Site.Outward) - 12, 0);
+            }
+            else if (SceneView == TEXT("CampWalk"))
+            {
+                const FVector2D P = At(67, 24);
+                Eye = FVector(P, Ground(P) + 162);
+                View = (FVector(At(435, 75), LakeMap::SurfaceZ + 102) - Eye).Rotation();
+            }
+            else
+            {
+                const FVector2D P = At(245, 0);
+                Eye = FVector(P, Ground(P) + 162);
+                View = FRotator(-18, YawOf(StartFacing), 0);
+            }
+        }
         else if (!SceneView.Equals(TEXT("Camp"), ESearchCase::IgnoreCase))
         {
             for (const auto& Spot : LakeMap::Spots())
@@ -1152,7 +1226,9 @@ void ALakeEnvironment::BeginPlay()
             if (ALakeWeather* Weather = ALakeWeather::Get(GetWorld()))
             {
                 FLakeWeatherState Clear;
-                Clear.Cloud = 0.3f; Clear.Fog = 0; Clear.Rain = 0; Clear.Wind = 0.1f; Clear.WindYaw = 40;
+                const bool bCampCamera = SceneView == TEXT("CampBank") || SceneView == TEXT("CampWalk") || SceneView == TEXT("CampCast");
+                Clear.Cloud = bCampCamera ? 0.08f : 0.3f;
+                Clear.Fog = 0; Clear.Rain = 0; Clear.Wind = 0.1f; Clear.WindYaw = 40;
                 if (bWaterView)
                 {
                     Clear.Wind = SceneView == TEXT("WaterFine") ? .20f : .45f;
@@ -1180,6 +1256,12 @@ void ALakeEnvironment::BeginPlay()
                     View = MoonDir.Rotation();
                     View.Pitch -= 12;
                 }
+                if (bCampCamera)
+                {
+                    float Hour = 8.18f;
+                    FParse::Value(FCommandLine::Get(), TEXT("CampHour="), Hour);
+                    Weather->SetHours(FMath::Clamp(Hour, 0.f, 23.999f));
+                }
                 if (PreviewWind >= 0.0f)
                 {
                     Clear.Wind = FMath::Clamp(PreviewWind, 0.0f, 1.0f);
@@ -1191,9 +1273,15 @@ void ALakeEnvironment::BeginPlay()
                 PC->SetIgnoreLookInput(true); PC->SetIgnoreMoveInput(true);
                 if (PC->MyHUD) PC->MyHUD->bShowHUD = false;
                 if (PC->GetPawn()) PC->GetPawn()->SetActorHiddenInGame(true);
-                for (TActorIterator<ALakeRod> It(GetWorld()); It; ++It) It->SetActorHiddenInGame(true);
+                // Tackle lives on separate actors and the rod visuals update visibility
+                // every tick. Keep them out of this camera without changing play state.
+                for (TActorIterator<ALakeRod> It(GetWorld()); It; ++It) PC->HiddenActors.AddUnique(*It);
+                for (TActorIterator<ALakeRodCase> It(GetWorld()); It; ++It) PC->HiddenActors.AddUnique(*It);
                 auto* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, View);
                 Cam->GetCameraComponent()->SetFieldOfView(SceneView.Equals(TEXT("VillageBank"), ESearchCase::IgnoreCase) ? 88 : 60);
+                if (SceneView == TEXT("CampBank")) Cam->GetCameraComponent()->SetFieldOfView(70);
+                if (SceneView == TEXT("CampWalk")) Cam->GetCameraComponent()->SetFieldOfView(103);
+                if (SceneView == TEXT("CampCast")) Cam->GetCameraComponent()->SetFieldOfView(86);
                 if (SceneView == TEXT("WaterClose")) Cam->GetCameraComponent()->SetFieldOfView(80);
                 if (SceneView == TEXT("WaterFine")) Cam->GetCameraComponent()->SetFieldOfView(48);
                 if (SceneView == TEXT("WaterCamp")) Cam->GetCameraComponent()->SetFieldOfView(90);
@@ -1263,7 +1351,7 @@ void ALakeEnvironment::BeginPlay()
             const LakeMap::FShorePoint Bluff = LakeMap::NearestShore({ 2850, -9375 });
             const FVector BluffEye(Bluff.Location - Bluff.Outward * 4500, LakeMap::SurfaceZ + 300);
             Shots.Add({ BluffEye, (FVector(Bluff.Location + Bluff.Outward * 400, LakeMap::SurfaceZ + 400) - BluffEye).Rotation(), TEXT("WorldPreview_3.png"), true });
-            SpotView(TEXT("Заводь"), -55, TEXT("WorldPreview_5.png"));
+            SpotView(TEXT("Лесной берег"), -55, TEXT("WorldPreview_5.png"));
             // The rounded west end with its little bay, and from the water: the old weir's piles.
             SpotView(TEXT("Омут"), 30, TEXT("WorldPreview_West.png"));
             const LakeMap::FShorePoint WestTip = LakeMap::NearestShore(LakeMap::WestEnd());

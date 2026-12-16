@@ -31,7 +31,7 @@ LAWN_MARKER = '// Village lawn pilot. Keep the footprint aligned with LakeBiomes
 LAWN_COLOUR = """
   %s
   float lawnCover = LawnMask.r * V.r * (1 - V.g) * (1 - V.b);
-  float3 shortGrass = G * float3(0.56, 0.92, 0.41) * macro;
+  float3 shortGrass = G * float3(0.44, 0.62, 0.405) * macro;
   c = lerp(c, shortGrass, saturate(lawnCover));
   """ % LAWN_MARKER
 
@@ -72,13 +72,21 @@ def custom(mat, code, inputs, output=unreal.CustomMaterialOutputType.CMOT_FLOAT3
 
 def apply_lawn_colour(mat, colour, position):
     inputs = list(colour.get_editor_property('inputs'))
-    if not any(str(item.get_editor_property('input_name')) == 'LawnMask' for item in inputs):
-        rect = unreal.LakeBiomeLibrary.village_lawn_map_rect()
+    rect = unreal.LakeBiomeLibrary.village_lawn_map_rect()
+    uv_code = 'return (P.xy - float2(%.1f, %.1f)) / float2(%.1f, %.1f);' % (
+        rect.x, rect.y, rect.z - rect.x, rect.w - rect.y)
+    if any(str(item.get_editor_property('input_name')) == 'LawnMask' for item in inputs):
+        sample, = [n for n in lib.get_inputs_for_material_expression(mat, colour)
+                   if isinstance(n, unreal.MaterialExpressionTextureSample)
+                   and n.get_editor_property('texture').get_name() == 'T_VillageLawnCoverage']
+        uv, = [n for n in lib.get_inputs_for_material_expression(mat, sample)
+               if isinstance(n, unreal.MaterialExpressionCustom)]
+        uv.set_editor_property('code', uv_code)
+    else:
         mask = unreal.load_asset('/Game/Biomes/T_VillageLawnCoverage')
         if not mask:
             raise RuntimeError('Bake the village lawn coverage with BuildLakeBiomes.py first')
-        uv = custom(mat, 'return (P.xy - float2(%.1f, %.1f)) / float2(%.1f, %.1f);' %
-                    (rect.x, rect.y, rect.z - rect.x, rect.w - rect.y), [('P', position)],
+        uv = custom(mat, uv_code, [('P', position or node(mat, unreal.MaterialExpressionWorldPosition))],
                     unreal.CustomMaterialOutputType.CMOT_FLOAT2)
         sample = node(mat, unreal.MaterialExpressionTextureSample, texture=mask,
                       sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
@@ -239,7 +247,7 @@ if os.environ.get('QUIETLAKE_TERRAIN_LAWN_ONLY') == '1':
     colour = lib.get_material_property_input_node(landscape, unreal.MaterialProperty.MP_BASE_COLOR)
     if not isinstance(colour, unreal.MaterialExpressionCustom):
         raise RuntimeError('Unexpected landscape colour graph')
-    apply_lawn_colour(landscape, colour, node(landscape, unreal.MaterialExpressionWorldPosition))
+    apply_lawn_colour(landscape, colour, None)
     lib.recompile_material(landscape)
     if not unreal.EditorAssetLibrary.save_loaded_asset(landscape):
         raise RuntimeError('Could not save the landscape material')

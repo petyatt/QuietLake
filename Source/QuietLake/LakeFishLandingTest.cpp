@@ -7,9 +7,9 @@
 
 namespace
 {
-    ALakeFish* LandingFish(UWorld* World, float Depth, float Stamina)
+    ALakeFish* LandingFish(UWorld* World, float Depth, float Stamina, FVector2D Position = LakeMap::Centre)
     {
-        const FVector At(LakeMap::Centre, LakeFish::SurfaceZ - Depth);
+        const FVector At(Position, LakeFish::SurfaceZ - Depth);
         ALakeCharacter* Angler = World->SpawnActor<ALakeCharacter>(At - FVector(300, 0, 0), FRotator::ZeroRotator);
         ALakeFish* Fish = World->SpawnActor<ALakeFish>(At, FRotator::ZeroRotator);
         Fish->Setup(EFishSpecies::Perch, 0.3f, At, -1, 17);
@@ -25,9 +25,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeFishDrawnHeadTest, "QuietLake.Fishing.Land
 bool FLakeFishDrawnHeadTest::RunTest(const FString& Parameters)
 {
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    // The central shoal is only 2.25 m deep. Exercise the same 3 m pull in
+    // open water off Camp and fail explicitly if future terrain buries the fish.
+    const auto& Camp = LakeMap::Spots()[0];
+    const FVector2D OpenWater = Camp.Location - Camp.Outward * 6500.;
+    constexpr float TestDepth = 300.f;
+    for (int32 I = 0; I <= 8; ++I)
+        TestTrue(TEXT("Clear water below the pull"), LakeMap::Depth(OpenWater.X - I*100., OpenWater.Y) > TestDepth + 40.f);
     for (float FPS : {30.0f, 60.0f, 120.0f})
     {
-        ALakeFish* Fish = LandingFish(World, 300, 0.5f);
+        ALakeFish* Fish = LandingFish(World, TestDepth, 0.5f, OpenWater);
         float HeadFirst = 0, Samples = 0;
         for (int32 I = 0; I < FPS * 4; ++I)
         {

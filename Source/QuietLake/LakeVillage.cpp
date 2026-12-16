@@ -1,6 +1,7 @@
 #include "LakeVillage.h"
 #include "LakeVillageFences.h"
 #include "LakeMap.h"
+#include "LakePier.h"
 #include "LakeWeather.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -172,6 +173,13 @@ void ALakeVillage::PlantWillow()
     auto* Willow = NewObject<UStaticMeshComponent>(this);
     Willow->SetupAttachment(RootComponent);
     Willow->SetStaticMesh(Tree);
+    // Local foliage tint for the open, sunlit camp. Other willows keep the shared finish.
+    const int32 Shoots=Willow->GetMaterialIndex(TEXT("Shoots"));
+    if (ensure(Shoots!=INDEX_NONE))
+    {
+        if (auto* Leaves=LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Plants/PV/Willow/M_CampWillowShoots.M_CampWillowShoots")))
+            Willow->SetMaterial(Shoots,Leaves);
+    }
     Willow->SetRelativeLocationAndRotation(WillowBase, Rotation);
     Willow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     AddInstanceComponent(Willow);
@@ -207,6 +215,7 @@ void ALakeVillage::Build()
     UMaterialInterface* RoadSample = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Village/Lakeside/RoadScans/M_VillageRoadSample.M_VillageRoadSample"));
     UMaterialInterface* Footpath = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Path.M_Path"));
+    UMaterialInterface* PierTrail = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Village/Lakeside/Pier/M_PierTrail.M_PierTrail"));
     UMaterialInterface* Soil = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Village/Lakeside/M_GardenSoil.M_GardenSoil"));
     auto GroundMesh = [this](UMaterialInterface* Material, const TArray<FVector>& Verts, const TArray<int32>& Tris,
@@ -238,6 +247,11 @@ void ALakeVillage::Build()
         // grass/stone sequence, footpaths and terrain collision exactly as on the other roads.
         const bool bSample = RoadSample && Path.bRoad && Path.DistanceTo({11270,9950}, 200.f) < 200.f;
         TArray<FVector2D> LaneUV;
+        if (PierTrail && LakePier::IsApproach(Path))
+        {
+            LakePier::LayTrail(this, PierTrail, Path);
+            continue;
+        }
         const int32 Columns = Path.bRoad ? 33 : 7;
         TArray<FVector> Verts, Normals;
         TArray<FVector2D> UVs;

@@ -1,12 +1,103 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "LakeTestCommon.h"
 #include "LakeBottom.h"
+#include "LakeBiomes.h"
 #include "LakeVillageFences.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
 #include "PhysicsEngine/BodySetup.h"
 
 static bool VerifyLogHouse(FAutomationTestBase& Test, int32 Number);
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeFloatLaneTest, "QuietLake.World.LilyLanes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeFloatLaneTest::RunTest(const FString& Parameters)
+{
+    for (const auto& Spot : LakeMap::Spots())
+    {
+        const FVector2D Side(-Spot.Outward.Y, Spot.Outward.X);
+        for (int32 D=100; D<=1500; D+=100)
+            for (int32 Across : {-275,0,275})
+                TestFalse(Spot.Name, LakeMap::LilyAllowed(Spot.Location - Spot.Outward*D + Side*Across));
+    }
+    int32 Yellow = 0, White = 0;
+    for (const auto& Bed : LakeMap::LilyBeds())
+    {
+        const auto P = Bed.Centre;
+        const float Depth = LakeMap::Depth(P.X,P.Y);
+        if (Depth >= 20 && Depth <= Bed.MaxDepth+10 && LakeMap::LilyAllowed(P))
+            (Bed.bYellow ? Yellow : White)++;
+    }
+    TestTrue(TEXT("Both species still have open shallow beds"), Yellow > 0 && White > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeVegetationTest, "QuietLake.World.ShorePlanting",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeVegetationTest::RunTest(const FString& Parameters)
+{
+    for (const FVector2D P : {FVector2D(0,-37000),FVector2D(-60100,0),FVector2D(62000,0),FVector2D(0,41000)})
+        TestTrue(TEXT("Beyond forest edge"), ULakeBiomeLibrary::PlantingMask(P.X,P.Y).X < 0
+            && ULakeBiomeLibrary::BiomeAt(P.X,P.Y).IsEmpty());
+    for (const FVector2D P : {FVector2D(-20000,10700), FVector2D(2000,13000), FVector2D(11000,14100)})
+        TestTrue(TEXT("Meadow spans west field and village"), ULakeBiomeLibrary::PlantingMask(P.X,P.Y).Y > .75);
+    TestEqual(TEXT("Banks to dress"), ULakeBiomeLibrary::FishingBanks().Num(), 19);
+    for (const auto& Spot : LakeMap::Spots())
+        TestTrue(Spot.Name, ULakeBiomeLibrary::PlantingMask(Spot.Location.X,Spot.Location.Y).X>20);
+    const auto& Willow = LakeMap::Willows()[0];
+    const auto Tip = Willow.Location + Willow.Facing*540;
+    TestTrue(TEXT("Willow rooted on land and hanging over lake"),
+        LakeMap::Ground(Willow.Location.X,Willow.Location.Y)>LakeMap::SurfaceZ+20 && LakeMap::Depth(Tip.X,Tip.Y)>40);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeBankAccessTest, "QuietLake.World.BankAccess",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeBankAccessTest::RunTest(const FString& Parameters)
+{
+    if (!TestTrue(TEXT("LakeGround is available"), LakeMap::HasBakedGround())) return false;
+    const auto Spots = LakeMap::Spots();
+    TestEqual(TEXT("Fishing places including pier"), Spots.Num(), 19);
+    for (const auto& Spot : Spots)
+    {
+        if (!Spot.bBoards) continue;
+        const FVector2D Feet = Spot.Location + Spot.Outward * 140;
+        const float Height = LakeMap::Ground(Feet.X, Feet.Y) - LakeMap::SurfaceZ;
+        const FVector2D Float = Feet - Spot.Outward * 550;
+        const float Depth = LakeMap::Depth(Float.X, Float.Y);
+        AddInfo(FString::Printf(TEXT("%s: stand %.0f cm, depth at 5.5 m %.0f cm"), Spot.Name, Height, Depth));
+        TestTrue(FString::Printf(TEXT("%s: dry bank"), Spot.Name), Height > 5 && Height < 110);
+        TestTrue(FString::Printf(TEXT("%s: pole lane"), Spot.Name),
+            LakeMap::IsWater(Float.X, Float.Y) && Depth >= 55 && Depth <= 250);
+    }
+    const FVector Pits[] = {
+        {-23600,0,860}, {-13900,-5400,680}, {-11600,9600,450},
+        {-1200,-9600,720}, {10600,-1200,630}, {20600,-1900,550}
+    };
+    for (const FVector& Pit : Pits)
+    {
+        TestTrue(TEXT("Pit depth"), FMath::Abs(LakeMap::Depth(Pit.X, Pit.Y) - Pit.Z) < 2);
+        float Best = TNumericLimits<float>::Max();
+        for (const auto& Spot : Spots)
+        {
+            const FVector2D Feet = Spot.Location + Spot.Outward * (Spot.bBoards ? 140 : -1250);
+            const FVector2D Cast = FVector2D(Pit) - Feet;
+            if (FVector2D::DotProduct(Cast.GetSafeNormal(), -Spot.Outward) < 0.5) continue;
+            const float Length = Cast.Size();
+            if (Length >= Best) continue;
+            bool bClear = true;
+            for (float D = 400; D < Length; D += 100)
+            {
+                const FVector2D P = Feet + Cast * (D / Length);
+                if (!LakeMap::IsWater(P.X, P.Y)) { bClear = false; break; }
+            }
+            if (bClear) Best = Length;
+        }
+        AddInfo(FString::Printf(TEXT("Pit %s: %.1f m"), *Pit.ToString(), Best / 100));
+        TestTrue(TEXT("Pit within 55 m across open water"), Best <= 5500);
+    }
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeLogHouseTest, "QuietLake.World.LogHouse01",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

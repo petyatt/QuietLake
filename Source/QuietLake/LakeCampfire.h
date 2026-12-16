@@ -5,7 +5,7 @@
 #include "LakeCampfire.generated.h"
 
 class UBoxComponent;
-class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
 class UPointLightComponent;
 class UProceduralMeshComponent;
 
@@ -32,8 +32,7 @@ private:
     void OnRep_Lit();
 
     UPROPERTY() TObjectPtr<UBoxComponent> Interaction;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Stones;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Logs;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Hearth;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Flames;
     UPROPERTY() TObjectPtr<UPointLightComponent> Light;
 };

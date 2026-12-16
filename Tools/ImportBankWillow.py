@@ -13,8 +13,8 @@ name = 'SM_BankWillow'
 source = Path(__file__).resolve().parents[1]/'Saved'/'Willow'/(name+'.fbx')
 
 
-def material(slot):
-    title = 'M_BankWillow'+slot
+def material(slot, camp=False):
+    title = ('M_CampWillow' if camp else 'M_BankWillow')+slot
     path = dest+'/'+title
     mat = assets.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(
         title,dest,u.Material,u.MaterialFactoryNew())
@@ -28,6 +28,19 @@ def material(slot):
         return n
 
     def output(prop, code, **inputs):
+        # Separate colour for the bright, open camp exposure. Keep the same
+        # UV convention and wind deformation as the willows at other sites.
+        if camp and prop == 'BASE_COLOR':
+            code = """
+float shade = smoothstep(.06,.94,saturate(UV.x));
+return UV.x < 0 ? float3(.073,.045,.015) :
+    lerp(float3(.009,.019,.006),float3(.091,.128,.030),shade);
+"""
+        if camp and prop == 'SUBSURFACE_COLOR':
+            code = """
+return UV.x<0 ? float3(0,0,0) :
+    lerp(float3(.017,.028,.007),float3(.086,.125,.028),saturate(UV.x));
+"""
         pins = []
         for key in inputs:
             pin = u.CustomInput()
@@ -89,8 +102,12 @@ return float3((dir*sway+float2(-dir.y,dir.x)*cross)*bend, .083*sway*bend);
     return mat
 
 
-mats = {key:material(key) for key in ('Bark','Shoots')}
-if '-WillowMaterialsOnly' not in u.SystemLibrary.get_command_line():
+camp_only = '-CampWillowOnly' in u.SystemLibrary.get_command_line()
+if camp_only:
+    material('Shoots', camp=True)
+else:
+    mats = {key:material(key) for key in ('Bark','Shoots')}
+if not camp_only and '-WillowMaterialsOnly' not in u.SystemLibrary.get_command_line():
     opts = u.FbxImportUI()
     opts.import_mesh = True
     opts.import_materials = opts.import_textures = opts.import_as_skeletal = False
