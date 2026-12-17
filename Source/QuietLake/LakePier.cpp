@@ -8,13 +8,21 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 namespace
 {
     // Local frame: X down the pier, Y towards the skiff, Z above still water, all in cm.
     const FVector BowEye(244, 0, 54);
+    const FVector Berth(882, 305, 0);
+    const FVector HullScale(1.21, 1.24, 1.08);
+    constexpr double BerthYaw = -13.;
+    constexpr double HeaveLimit=5., PitchLimit=2., RollLimit=4.;
     const FVector Post(960, 66, 85);
     const FVector Hitch = Post + FVector(0, 16, 11);
+    const double PainterLength=FVector::Distance(Hitch, Berth+FRotator(0,BerthYaw,0).RotateVector(BowEye*HullScale));
     const FLinearColor Oak(.52f,.51f,.48f,0), Tar(.09f,.09f,.085f,0), Hemp(.86f,.73f,.46f,0);
     const FLinearColor Iron(.089f,.095f,.105f,0);
     const FLinearColor Ash(.87f,.57f,.29f,0);
@@ -33,6 +41,25 @@ namespace
         Part->SetupAttachment(Owner->GetRootComponent());
         Owner->AddInstanceComponent(Part);
         return Part;
+    }
+
+    // A slightly domed, closed nail head. Sink the rim into the scanned timber.
+    void Fastener(FJoinery& Mesh, FVector P, double Radius, bool bEndGrain=false)
+    {
+        const FVector X=bEndGrain ? FVector::RightVector : FVector::ForwardVector;
+        const FVector Y=bEndGrain ? FVector::UpVector : FVector::RightVector;
+        const FVector N=X^Y;
+        Mesh.Tube({P-N*1.6,P},Radius,Iron,8);
+        const FLinearColor Rust(.14f,.085f,.055f,0);
+        for(int32 I=0;I<4;++I)
+        {
+            auto Rim=[&](int32 K)
+            {
+                const double A=(I*2+K)*PI/4.;
+                return P+(X*FMath::Cos(A)+Y*FMath::Sin(A))*Radius;
+            };
+            Mesh.Face(Rim(0),Rim(1),Rim(2),P+N*.18,Rust);
+        }
     }
 
     void Hull(FJoinery& Mesh,bool bStored=false)
@@ -117,7 +144,7 @@ namespace
             for(double Side:{-1.,1.})
             {
                 FVector Pin(A.X,B.Y*Side*.87,A.Z+2.);
-                Mesh.Tube({Pin,Pin+FVector(0,0,.45)},.85,Iron);
+                Fastener(Mesh,Pin+FVector(0,0,.32),.87);
             }
         }
         for(double Side:{-1.,1.})
@@ -170,18 +197,86 @@ namespace
             for(double Side:{-1.,1.})
             {
                 const FVector Pin=P+FVector(0,Side*(Width*.5-17),3.24);
-                Mesh.Tube({Pin,Pin+Up*.36},.91,Iron);
+                Fastener(Mesh,Pin+Up*.3,.96);
             }
         }
+        // A buried sill closes the daylight gap where the bank slopes away.
+        const FVector Sill=Start+FVector(8,0,-10);
+        Mesh.Board(Sill-FVector(0,Width*.5-6,0),Sill+FVector(0,Width*.5-6,0),14,13,Tar);
+
+        // SM_Pier has individually sawn boards. Surveyed centres keep nails out of the gaps.
+        constexpr int32 Centres[]={28,79,135,193,252,305,359,415,468,521,574,627,683,738,
+            791,844,898,952,1006,1059,1111,1165,1218,1273,1328,1384,1445,1505,1562,1616,1671};
+        for(int32 X:Centres)
+            for(double Y:{-38.,38.})
+                Fastener(Mesh,FVector(X,Y,85.38),1.21);
+
+        // Three retaining boards across the exposed ends of the stringers.
+        const double Tip=LakeMap::Pier().Length+1.;
+        for(int32 K=0;K<3;++K)
+        {
+            const double Z=74.-K*19.4;
+            const double HalfWidth=Width*.5-22.+R.FRandRange(-1,1);
+            const float Shade=.44f-K*.091f;
+            Mesh.Board({Tip,-HalfWidth,Z},{Tip,HalfWidth,Z},7.,18.4,
+                       {Shade,Shade*.98f,Shade*.92f,0},.32*K);
+            for(double Y:{-46.,46.})
+                Fastener(Mesh,FVector(Tip+4.2,Y,Z+R.FRandRange(-1,1)),2.14,true);
+        }
+
         TArray<FVector> Coil;
         for(int32 K=0;K<=72;++K)
         {
             const double A=PI*.5+2*PI*K/24.;
-            Coil.Add(Post+FVector(19.8*FMath::Cos(A),16.*FMath::Sin(A),11.+K*.173));
+            Coil.Add(Post+FVector(19.8*FMath::Cos(A),16.*FMath::Sin(A),11.+K*.184));
         }
-        Mesh.Tube(Coil,1.98,Hemp);
+        // Tuck the loose end back under the outer turn, away from the walking side.
+        for(const FVector& Offset:{FVector(-9,15,24),FVector(-14,14,20),FVector(-12,18,15),
+                FVector(-7,20,15),FVector(-6,20,21),FVector(-11,20,23),FVector(-16,17,17),
+                FVector(-18,16,5),FVector(-19,16,-13),FVector(-17,17,-20)})
+            Coil.Add(Post+Offset);
+        Mesh.Tube(Coil,2.17,Hemp);
     }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakePierBerthTest, "QuietLake.World.PierBerth",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakePierBerthTest::RunTest(const FString& Parameters)
+{
+    const FTransform Frame=PierFrame();
+    const auto& Pier=LakeMap::Pier();
+    FJoinery Skiff;
+    Hull(Skiff);
+
+    // Check the actual planked hull at rest and at the limits of FloatOnLake().
+    double SideGap=MAX_dbl, TipGap=MAX_dbl, BottomGap=MAX_dbl, RockingGap=MAX_dbl;
+    auto Probe=[&](double Pitch,double Roll,double Heave,double& GroundGap)
+    {
+        const FTransform Boat(FRotator(Pitch,BerthYaw,Roll),Berth+FVector(0,0,Heave),HullScale);
+        for(const FVector& V:Skiff.Points)
+        {
+            const FVector Local=Boat.TransformPosition(V);
+            SideGap=FMath::Min(SideGap,Local.Y-Pier.Width*.5);
+            TipGap=FMath::Min(TipGap,Pier.Length-Local.X);
+            if(Local.Z>0.) continue;
+            const FVector P=Frame.TransformPosition(Local);
+            GroundGap=FMath::Min(GroundGap,P.Z-LakeMap::Ground(P.X,P.Y));
+        }
+    };
+    Probe(0,0,0,BottomGap);
+    for(double Pitch:{-PitchLimit,PitchLimit})
+        for(double Roll:{-RollLimit,RollLimit})
+            Probe(Pitch,Roll,-HeaveLimit,RockingGap);
+    AddInfo(FString::Printf(TEXT("Berth clearance (cm): side %.1f, tip %.1f, bottom %.1f, rocking %.1f"),
+                            SideGap,TipGap,BottomGap,RockingGap));
+    TestTrue(TEXT("Hull clears the posts"),SideGap>35.);
+    TestTrue(TEXT("Boat stays behind the final casting area"),TipGap>500.);
+    TestTrue(TEXT("Keel clears the bank at rest"),BottomGap>15. && BottomGap<MAX_dbl);
+    TestTrue(TEXT("Keel clears the bank when heeled over"),RockingGap>0. && RockingGap<MAX_dbl);
+    return true;
+}
+#endif
 
 ULakeSkiffComponent::ULakeSkiffComponent(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -193,13 +288,13 @@ ULakeSkiffComponent::ULakeSkiffComponent(const FObjectInitializer& ObjectInitial
 void ULakeSkiffComponent::Launch(UMaterialInterface* Finish)
 {
     const FTransform Frame=PierFrame();
-    Mooring=Frame.TransformPosition({783,269,0});
-    Rest=Frame.Rotator()+FRotator(0,-10,0);
+    Mooring=Frame.TransformPosition(Berth);
+    Rest=Frame.Rotator()+FRotator(0,BerthYaw,0);
     Tie=Frame.TransformPosition(Hitch);
     FJoinery Skiff;
     Hull(Skiff);
     Skiff.Install(this,Finish);
-    SetWorldScale3D(FVector(1.095,1.11,1.));
+    SetWorldScale3D(HullScale);
 
     // A short hanging line with the origin at its hitch. Its chord is along +X.
     Painter=PartFor(GetOwner(),TEXT("PierPainter"));
@@ -208,9 +303,9 @@ void ULakeSkiffComponent::Launch(UMaterialInterface* Finish)
     for(int32 K=0;K<=24;++K)
     {
         const double A=K/24.;
-        Curve.Emplace(130.*A,0,-31.*4.*A*(1.-A));
+        Curve.Emplace(PainterLength*A,0,-50.*4.*A*(1.-A));
     }
-    Rope.Tube(Curve,1.87,Hemp);
+    Rope.Tube(Curve,2.17,Hemp);
     Rope.Install(Painter,Finish);
     FloatOnLake();
     Painter->RegisterComponent();
@@ -223,12 +318,12 @@ void ULakeSkiffComponent::FloatOnLake()
     auto Level=[this](FVector2D Point){return ULakeWaves::SurfaceAt(GetWorld(),Point)-LakeMap::SurfaceZ;};
     const double A=Level(P+Forward*160),B=Level(P-Forward*160);
     const double L=Level(P-Side*57),R=Level(P+Side*57);
-    const double Heave=FMath::Clamp((A+B+L+R)*.25,-5.,5.);
-    const double Pitch=FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(A-B,320.)),-2.,2.);
-    const double Roll=FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(L-R,114.)),-4.,4.);
+    const double Heave=FMath::Clamp((A+B+L+R)*.25,-HeaveLimit,HeaveLimit);
+    const double Pitch=FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(A-B,320.)),-PitchLimit,PitchLimit);
+    const double Roll=FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(L-R,114.)),-RollLimit,RollLimit);
     SetWorldLocationAndRotation(Mooring+FVector(0,0,Heave),Rest+FRotator(Pitch,0,Roll));
     const FVector Chord=GetComponentTransform().TransformPosition(BowEye)-Tie;
-    Painter->SetWorldTransform(FTransform(Chord.Rotation(),Tie,FVector(Chord.Size()/130.,1.,1.)));
+    Painter->SetWorldTransform(FTransform(Chord.Rotation(),Tie,FVector(Chord.Size()/PainterLength,1.,1.)));
 }
 
 void ULakeSkiffComponent::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Func)
@@ -436,7 +531,7 @@ namespace
             const bool Reed=FMath::Abs(Y-815)<137 || FMath::Abs(Y+795)<124 ||
                             FMath::Abs(Y-1514)<204 || FMath::Abs(Y+2460)<218;
             if(Reed && H<20 && Patch>-.51 && R.FRand()<.53)
-                Put(TEXT("PierIris"),P,Z-4,R.FRandRange(.73,1.19),1.06+Patch*.41);
+                Put(TEXT("PierIris"),P,Z-4,R.FRandRange(.62,1.07),.91+Patch*.44);
             else if(H>0 && R.FRand()<.67+Patch)
                 Put(H<9?TEXT("Sedge_A"):TEXT("Sedge_B"),P,Z-2,R.FRandRange(.81,1.39));
             else if(Reed && H>-9 && R.FRand()<.26)
@@ -510,6 +605,86 @@ namespace
             }
         }
 
+        // A broken outer line of slim green reeds in front of the shorter irises.
+        // Sample depth at each root so they stop at the waterline, clear of the boat.
+        for(double Y0:{735.,884.,1437.,1670.,-785.,-858.,-2324.,-2570.})
+        {
+            for(int32 I=0;I<42;++I)
+            {
+                const double Y=Y0+R.FRandRange(-92,92);
+                const FVector2D P=Point(R.FRandRange(130,610),Y);
+                const double Z=LakeMap::Ground(P.X,P.Y);
+                const double H=Z-LakeMap::SurfaceZ;
+                if(H>7. || H< -24.) continue;
+                const double Size=R.FRandRange(.34,.59);
+                Put(I%3 ? TEXT("Reed_A") : TEXT("Reed_B"),P,Z-3,Size,R.FRandRange(.75,1.05));
+            }
+        }
+
+        // Clover, yellow flowers and taller patches break up the wheel-track shoulders.
+        for(int32 I=1;I<Path->Line.Num();++I)
+        {
+            const FVector2D A=Path->Line[I-1], D=Path->Line[I]-A;
+            const double Distance=FVector2D::Distance(A,Pr.Root);
+            if(Distance<660. || Distance>3140.) continue;
+            const FVector2D Axis=D.GetSafeNormal(), Across(-Axis.Y,Axis.X);
+            for(double Side:{-1.,1.})
+            {
+                const FVector2D Centre=A+D*R.FRand()+Across*Side*R.FRandRange(119,222);
+                if(FMath::PerlinNoise2D(Centre/160.)<-.23) continue;
+                for(int32 J=0;J<10;++J)
+                {
+                    const FVector2D Q=Centre+Axis*R.FRandRange(-81,81)+Across*R.FRandRange(-52,52);
+                    if(Path->DistanceTo(Q,140.)<99. || LakeMap::VillageYard(Q,8)) continue;
+                    const TCHAR* Species=J<3?TEXT("Dandelion"):(J<7?TEXT("VillageClover"):TEXT("PierTuft"));
+                    Put(Species,Q,LakeMap::Ground(Q.X,Q.Y)-2.,R.FRandRange(.68,1.43),.9);
+                }
+            }
+        }
+
+        // Broken strips of low growth along the ramp and small pockets of gravel
+        // on the shore. Do not cover the tread or the way down to the skiff.
+        for(double Side:{-1.,1.})
+        {
+            for(int32 I=0;I<80;++I)
+            {
+                const double X=R.FRandRange(-259,96);
+                const double Y=Side*R.FRandRange(101,162);
+                const FVector2D Q=Point(X,Y);
+                const double Fold=FMath::PerlinNoise2D(Q/69.);
+                if(Fold<-.13 || (X>-108 && X<0)) continue;
+                const double Size=R.FRandRange(.54,1.1);
+                Put(I%4 ? TEXT("Grass_Low") : TEXT("WhiteClover"),Q,LakeMap::Ground(Q.X,Q.Y)-1.,Size,1.13+Fold);
+            }
+            for(int32 I=0;I<360;++I)
+            {
+                const double X=R.FRandRange(70,489),Y=Side*R.FRandRange(148,1290);
+                const FVector2D Q=Point(X,Y);
+                const double Z=LakeMap::Ground(Q.X,Q.Y);
+                const double BankHeight=Z-LakeMap::SurfaceZ;
+                if(BankHeight< -4 || BankHeight>10 || FMath::PerlinNoise2D(Q/87.)<-.03) continue;
+                const double Size=R.FRandRange(.23,1.14);
+                Put(TEXT("Pebble_FlatOval"),Q,Z-3.6*Size,Size,R.FRandRange(.71,1.64));
+            }
+        }
+
+        // The shore is seen against the mown village lots. Break up the grass line
+        // with seed heads and two patches of broad leaves at the foot of the tree.
+        for(const FVector2D C:{FVector2D(-325,-634),FVector2D(-54,-1290),FVector2D(-144,1605)})
+            for(int32 I=0;I<12;++I)
+                Place(I%3 ? TEXT("Dock") : TEXT("BankFern"),C.X+R.FRandRange(-78,78),
+                      C.Y+R.FRandRange(-85,85),R.FRandRange(1.12,1.77),1.65);
+        for(int32 I=0;I<480;++I)
+        {
+            const double X=R.FRandRange(-2480,-190), Y=R.FRandRange(-1480,1820);
+            const FVector2D Q=Point(X,Y);
+            if(Cover(X,Y,Q)<.54 || LakeMap::VillageYard(Q,40) || LakeMap::VillagePaved(Q,8)) continue;
+            const double Patch=FMath::PerlinNoise2D(Q/246.);
+            if(Patch<.04) continue;
+            Put(I%4 ? TEXT("VillageTimothy") : TEXT("VillageButtercup"),Q,
+                LakeMap::Ground(Q.X,Q.Y)-2.,R.FRandRange(1.15,1.6),.88+Patch);
+        }
+
         // A few blossoms among the existing pads. Leave the same lily-free casting lanes as LakeMap.
         for(const auto& Bed:LakeMap::LilyBeds())
         {
@@ -538,6 +713,7 @@ namespace
             Group->bAffectDistanceFieldLighting=false;
             Group->bAffectDynamicIndirectLighting=false;
             const bool Tall=Pair.Key.StartsWith(TEXT("PV_")) || Pair.Key==TEXT("PierIris") ||
+                Pair.Key.StartsWith(TEXT("Reed_")) || Pair.Key==TEXT("BankFern") ||
                 Pair.Key==TEXT("PierMeadowsweet") || Pair.Key==TEXT("Bulrush") || Pair.Key==TEXT("Dock");
             Group->SetCastShadow(Tall);
             Group->SetCullDistances(Tall?8100:5100,Tall?11500:7100);

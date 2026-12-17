@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ольхи · Тихое озеро</title>
+<style>
+:root{color-scheme:dark;--sand:#e3c988;--sky:#f4f2e7;--grass:#9baea1}*{box-sizing:border-box}
+body{margin:0;background:#101c19;color:var(--sky);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+main{width:min(1520px,94vw);margin:3vh auto 7vh}header,nav,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.8em}
+header{margin-bottom:1.15em}h1{margin:0;font:normal clamp(34px,4.2vw,70px)/1.1 Georgia,serif;letter-spacing:-.03em}
+small{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--sand)}button,a{color:inherit;font:inherit}
+button{background:none;border:1px solid #506057;border-radius:25px;padding:9px 20px;cursor:pointer}button[aria-pressed=true]{background:var(--sand);color:#16201b;border-color:var(--sand)}
+button:hover{border-color:var(--sand)}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid white;outline-offset:3px}
+figure{position:relative;aspect-ratio:16/9;margin:0;overflow:hidden;background:#172823;--split:50%}
+figure img, input{position:absolute;inset:0;width:100%;height:100%;margin:0}figure img{display:block;object-fit:cover}
+#guide{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+figcaption{position:absolute;left:0;right:0;top:0;padding:1em;display:flex;justify-content:space-between}
+figcaption span{background:#101c19db;padding:.4em 1em;font-size:13px;border-radius:2px}
+#rule{position:absolute;top:0;bottom:0;width:2px;left:var(--split);background:white;box-shadow:0 0 9px #0007}
+#rule:after{content:"‹   ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:white;color:#16211d;width:43px;text-align:center;font:600 18px/43px system-ui}
+input{cursor:ew-resize;opacity:0;touch-action:pan-y}figure:focus-within{outline:3px solid var(--sand)}
+figure.solo #rule,figure.solo #guide,figure.solo figcaption,figure.solo input{display:none}
+footer{color:var(--grass);margin:1em 0 2em}footer a,article a{color:var(--sand);text-underline-offset:5px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:18px}article img{display:block;width:100%;margin:0 0 .6em}article a{text-decoration:none}
+@media(max-width:720px){header nav{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:8px}button{font-size:14px;padding:8px 5px}figcaption{padding:.45em}figcaption span{font-size:11px;padding:.28em .55em}#rule:after{width:30px;height:30px;font-size:14px}footer{font-size:14px}}
+header a{color:var(--sand);text-decoration:none}
+section{grid-template-columns:repeat(3,minmax(0,1fr))}
+section img{height:auto;aspect-ratio:16/9}
+article a:hover,header a:hover{text-decoration:underline;text-underline-offset:4px}
+@media(max-width:920px){section{grid-template-columns:1fr 1fr}}
+@media(max-width:570px){section{grid-template-columns:1fr}}
+</style></head><body><main>
+<header>
+ <div><small><a href="../../index.html#3">← Берега Тихого озера</a> &nbsp; / &nbsp; Место 03</small><h1>Ольхи</h1></div>
+ <nav aria-label="Режим просмотра">
+  <button data-show="game" aria-pressed="true">В игре</button>
+  <button data-show="ref" aria-pressed="false">С референсом</button>
+  <button data-show="mesh" aria-pressed="false">До и после Meshy</button>
+  <button data-show="pair" aria-pressed="false">Исходный берег</button>
+  <button data-show="early" aria-pressed="false">Первый вариант</button>
+ </nav>
+</header>
+<figure class="solo">
+ <img id="current" src="Alders.png" alt="Берег со стороны озера. Справа ольха с открытыми корнями, в центре тропа в лес.">
+ <img id="guide" src="../../03_Alders_Reference.png" alt="Референс">
+ <div id="rule"></div><figcaption><span id="left">Референс</span><span id="right">В игре</span></figcaption>
+ <input aria-label="Положение границы сравнения" type="range" min="0" max="100" value="50">
+</figure>
+<footer>
+ <span id="hint" aria-live="polite">Утро под ольхами. Вид с воды на вытоптанную площадку.</span>
+ <a id="full" href="Alders.png">Открыть в полном размере ↗</a>
+</footer>
+<section aria-label="Ольхи с разных ракурсов">
+ <article><a href="Walk.png"><img src="Walk.png" width="640" height="360" alt="">Тропа в лес ↗</a></article>
+ <article><a href="Lane.png"><img src="Lane.png" width="640" height="360" alt="">Выход к воде ↗</a></article>
+ <article><a href="Roots.png"><img src="Roots.png" width="640" height="360" alt="">Корни у воды ↗</a></article>
+ <article><a href="Copse.png"><img src="Copse.png" width="640" height="360" alt="">Молодые ольхи ↗</a></article>
+ <article><a href="Water.png"><img src="Water.png" width="640" height="360" alt="">С уровня воды ↗</a></article>
+ <article><a href="Cast.png"><img src="Cast.png" width="640" height="360" alt="">С места заброса ↗</a></article>
+</section>
+<footer><span>Слева молодая поросль, справа старая ольха. Между ними свободный выход к воде.</span>
+<nav><a href="../Models/">Модели GLB</a><a href="../Manifest.json">Параметры</a><a href="../../03_Alders_Reference.png">Референс</a><a href="../../03_Alders_Bank.png">Ранний кадр</a><a href="../../index.html#4">04 · Исток →</a></nav></footer>
+</main><script>
+const byId=id=>document.getElementById(id);
+const figure=document.querySelector('figure'),range=document.querySelector('input');
+const modes=document.querySelectorAll('[data-show]');
+const views={
+ game:['Alders.png',null,'','Утро под ольхами. Вид с воды на вытоптанную площадку.'],
+ ref:['Alders.png','../../03_Alders_Reference.png','Референс','Слева референс, справа кадр из игры. Передвиньте разделитель мышью, пальцем или стрелками клавиатуры.'],
+ mesh:['Alders.png','PreMeshy.png','До Meshy','Оба кадра сняты в 09:03 при одинаковой погоде. Сравните развилку стволов, открытые корни и подлесок по краям тропы.'],
+ pair:['After.png','Before.png','Исходный берег','Оба кадра сняты с одной точки в 09:30 при одинаковой облачности и ветре.'],
+ early:['Alders.png','../../03_Alders_Bank.png','Первый вариант','Исходный берег и сегодняшний вид. На раннем кадре ракурс и погода отличаются.']
+};
+function show(mode){
+ const [current,guide,left,hint]=views[mode];
+ for(const b of modes) b.setAttribute('aria-pressed',String(b.dataset.show===mode));
+ byId('full').href=byId('current').src=current;
+ byId('hint').textContent=hint;
+ figure.classList.toggle('solo',!guide);
+ if(!guide) return;
+ byId('guide').src=guide;
+ byId('guide').alt=byId('left').textContent=left;
+ byId('right').textContent=mode==='mesh'?'С моделями Meshy':'В игре';
+ range.value=50;
+ figure.style.setProperty('--split','50%');
+}
+range.addEventListener('input',()=>figure.style.setProperty('--split',range.value+'%'));
+for(const b of modes) b.addEventListener('click',()=>show(b.dataset.show));
+const initial=location.hash.slice(1);
+if(Object.hasOwn(views,initial)) show(initial);
+</script></body></html>

@@ -162,6 +162,12 @@ private:
     bool bOwnClouds = false;                 // M_LakeClouds (else the engine's sample clouds)
     int32 LastSyncLog = -1;                  // QUIET_LAKE_CLOUD_SYNC: last logged half minute
     float LastDirectVisibility = -1;
+    float LastMoonDirect = -1;
+    // Soft sunlight scattered through the trees at the camp, active on clear mornings only.
+    UPROPERTY() TObjectPtr<class USpotLightComponent> CanvasFill;
+    UPROPERTY() TObjectPtr<class USpotLightComponent> ReedFill;
+    UPROPERTY() TObjectPtr<class USpotLightComponent> TrailFill;
+    float LastCampFill = -1.f;
     // Lightning: a directional light that only shows during a flash (the clouds are lit by
     // atmosphere lights only), and the thunder each strike sends after it.
     UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Lightning;

@@ -1,0 +1,44 @@
+{
+  "source": "Meshy",
+  "geometry": "meshy-t3-preview",
+  "texture": "meshy-7",
+  "resolution": "2k",
+  "assets": [
+    {
+      "name": "Alder",
+      "geometry_task": "01a281e1-307f-7297-a787-4e078473c56f",
+      "texture_task": "01a281e3-00e3-76c9-acdd-7f25660dbf6f",
+      "sha256": "b8daa4fa04c6da2dbd311015a379c168ddd6716acbfb74eafb8dfad58b5d8b72",
+      "height_cm": 534,
+      "foot_band": 0.1,
+      "yaw": -90
+    },
+    {
+      "name": "Spray",
+      "geometry_task": "01a281e1-4be7-7355-8628-e6b2377ead4a",
+      "texture_task": "01a281e3-17cc-741f-ac77-faa591d09c6e",
+      "sha256": "530da73ca6b824f5f833d7ba5369aadaff8ec071682d686e8075d36e0bdba50d",
+      "height_cm": 88,
+      "foot_band": 0.055,
+      "yaw": -90
+    },
+    {
+      "name": "Burdock",
+      "geometry_task": "01a281e1-7037-721a-8bbd-9c1f364d6202",
+      "texture_task": "01a281e3-339b-73b8-b107-378568e4e5cd",
+      "sha256": "c492164ca11ed1826ac3bcd1523679a9a58d96c563859ccf4ebf54476c291d90",
+      "height_cm": 63,
+      "foot_band": 0.075,
+      "yaw": -90
+    },
+    {
+      "name": "Sedge",
+      "geometry_task": "01a281e1-91da-72b5-b327-5c7975918755",
+      "texture_task": "01a281e3-4ae2-7528-86c6-2276e64c25fc",
+      "sha256": "5f8f20d316a9be83f81828781c2976b1cefdfdb5ced0d03db2013041af10ee95",
+      "height_cm": 77,
+      "foot_band": 0.12,
+      "yaw": -90
+    }
+  ]
+}

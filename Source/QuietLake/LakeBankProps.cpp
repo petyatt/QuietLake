@@ -101,9 +101,12 @@ namespace LakeBanks
         for(int J=0;J<21;++J)
         {
             const double A=J*2.*PI/21;
-            const FVector D=FVector(.73*FMath::Cos(A),.68*FMath::Cos(A),FMath::Sin(A))*R.FRandRange(84,177);
+            const FVector D=FVector(.73*FMath::Cos(A),.68*FMath::Cos(A),FMath::Sin(A))*R.FRandRange(62,137);
             const FVector Elbow=C+D*.54+FVector(25,-33,19);
-            Limb(Bark,{C,Elbow,C+D*.81+FVector(6,-22,3),C+D},R.FRandRange(16,31),1.4,Dark);
+            const FVector Crook=Elbow+FVector(R.FRandRange(-18,22),-23,13);
+            const FVector RootTip=C+D+FVector(-33,21,-18);
+            Limb(Bark,{C,Elbow,Crook,C+D*.81+FVector(6,-22,3),RootTip},R.FRandRange(12,22),1.2,Dark);
+            Limb(Bark,{Crook,Crook+D*.18-FVector(7,13,13),RootTip+FVector(8,-22,12)},4,.6,Moss,7);
             Limb(Bark,{Elbow,Elbow+D*.22+FVector(43,-24,26),Elbow+D*.31+FVector(52,-33,20)},8,.6,Rust,7);
         }
     }
@@ -180,67 +183,69 @@ namespace LakeBanks
         R.Initialize(489720+Id*531);
         if(Plan.Planks && Id!=1)
         {
+            // Individual rough skids, cut to the local slope of the fishing shelf.
             const double Base=FMath::Max(Shore(0)+72.,118.);
             for(int I=0;I<3;++I)
             {
-                const double X=Base+I*25;
-                const FVector A=Ground(X,-80+R.FRandRange(-4,4),5.3), B=Ground(X+R.FRandRange(-3,3),78,5.3);
-                const FVector Centre=Ground(X,0,5.);
-                const double Sag=FMath::Max(0.,Centre.Z-(A.Z+B.Z)*.5);
-                Timber.Board(A+Up*Sag,B+Up*Sag,23.,6.,Plank*R.FRandRange(.76,1.21),I*.21);
+                const double X=Base+I*24;
+                FVector A=Ground(X,-78+R.FRandRange(-4,4)), B=Ground(X+R.FRandRange(-3,3),77);
+                const double Lift=FMath::Max(3.7,3.6+Ground(X,0).Z-(A.Z+B.Z)*.5);
+                A.Z+=Lift;
+                B.Z+=Lift;
+                Timber.Board(A,B,22.8,5.4,Plank*R.FRandRange(.64,1.03),I*.21);
+                for(double T:{.11,.89})
+                {
+                    const FVector P=FMath::Lerp(A,B,T)+Up*2.77;
+                    Limb(Bark,{P-Up*.43,P},.76,.74,Dark,7);
+                }
             }
             for(double Y : {-72.,72.})
             {
                 const FVector A=Ground(Shore(Y)-32,Y,-18);
-                const FVector B(A.X+R.FRandRange(-4,4),Y+R.FRandRange(-3,3),Water+R.FRandRange(45,59));
-                Limb(Timber,{A,B},3.7,2.8,Cut);
-                Limb(Timber,{B-Up*13,B+FVector(1,6,3)},1.9,1.3,Cut);
+                const FVector B(A.X+R.FRandRange(-4,4),Y,Water+R.FRandRange(43,56));
+                Limb(Timber,{A,B},2.3,1.6,Cut);
+                Limb(Timber,{B-Up*10,B+FVector(1,6,3)},1.4,.82,Cut);
             }
+            const double Y=Id==14?89.:-91.;
+            const FVector A=Ground(377,Y-99,14), B=Ground(411,Y+92,13);
+            Limb(Bark,{A,Ground(394,Y,16),B},21,17,Dark,16);
+            Limb(Timber,{A,A+(B-A)*.007},17.6,17.,Cut,16);
+            Limb(Timber,{B,B+(B-A)*.007},14.9,14.8,Cut,16);
+            for(double T:{.14,.79})
             {
-                const double Y=Id==14?89.:-91.;
-                const FVector A=Ground(377,Y-99,18), B=Ground(411,Y+92,18);
-                Limb(Bark,{A,(A+B)*.5+Up*2,B},21,17,Dark,16);
-                Limb(Timber,{A,A+(B-A)*.007},17.6,17.,Cut,16);
-                Limb(Timber,{B,B+(B-A)*.007},14.9,14.8,Cut,16);
+                const FVector P=FMath::Lerp(A,B,T);
+                Limb(Bark,{P,P+FVector(-17,4,12),P+FVector(-23,5,12)},5,3,Dark);
             }
         }
         switch(Id)
         {
         case 1: Camp(); break;
-        case 3:
-        {
-            const FVector C=Ground(Shore(488)+65,488);
-            Roots(C,15,189,Dark);
-            Limb(Bark,{C,C+FVector(5,31,115),C+FVector(-5,77,234),C+FVector(3,130,438)},31,13,Dark);
-            Limb(Bark,{C-Up*8,C+Up*55,C+FVector(-2,-66,196),C+FVector(-6,-109,361)},41,10,Dark);
-            Limb(Bark,{C,C+FVector(-8,57,133),C+FVector(-17,189,225),C+FVector(4,333,324)},29,8,Dark);
-            for(int K=0;K<12;++K) Herb(TEXT("Dock"),Ground(Shore(-557)+R.FRandRange(89,322),R.FRandRange(-698,-425),-3),1.86,1.49);
-            break;
-        }
         case 4:
-            for(int N=0;N<16;++N)
-            {
-                const double Y=R.FRandRange(-1033,-481);
-                Rock(Shore(Y)+R.FRandRange(-21,91),Y,FVector(45,58,31)*R.FRandRange(.54,1.36),FLinearColor(.75f,.81f,.65f));
-            }
-            Limb(Bark,{Ground(Shore(-797)+159,-797,19),Ground(Shore(-961)+52,-961,31),
-                FVector(Shore(-1256)-173,-1256,Water+7)},16,9,Dark);
+        {
+            // A slender fallen birch rests on the wet stones at the edge of the run.
+            const FVector A=Ground(Shore(-610)+102,-610,19);
+            const FVector Joint(Shore(-800)-12,-800,Water+39);
+            const FVector Tip(Shore(-1154)-104,-1154,Water+4);
+            Limb(Birch,{A,FMath::Lerp(A,Joint,.52)+Up*3,Joint,
+                FMath::Lerp(Joint,Tip,.58)+Up*7,Tip},6.1,4.3,Silver,13);
+            Limb(Birch,{Joint,Joint+FVector(2,-28,14),Joint+FVector(-2,-54,21)},2.6,1.1,Silver,8);
+        }
             break;
         case 5:
         {
             // A hollow lightning-split stump: torn sapwood rim, mossy buttresses, bracket fungi.
             const FVector C=Ground(Shore(-678)+88,-678);
-            Roots(C,15,230,Moss);
-            constexpr int N=26;
+            Roots(C,14,189,Moss);
+            constexpr int N=43;
             FVector Rim[N], Base[N], Core[N], Waist[N];
             for(int J=0;J<N;++J)
             {
                 const double A=J*2.*PI/N;
                 const FVector D(FMath::Cos(A),FMath::Sin(A),0);
-                Base[J]=C+D*R.FRandRange(65,93)-Up*18;
+                Base[J]=C+D*R.FRandRange(77,102)-Up*22;
                 Waist[J]=C+D*R.FRandRange(48,59)+Up*83;
-                const double H=156.+R.FRandRange(-32,30)+58.*FMath::Sin(A*3.)+35.*FMath::Cos(A*2.);
-                Rim[J]=C+D*R.FRandRange(35,52)+FVector(19,8,H);
+                const double H=154.+R.FRandRange(-29,29)+48.*FMath::Sin(A*3.)+24.*FMath::Cos(A*2.);
+                Rim[J]=C+D*R.FRandRange(39,58)+FVector(12,6,H);
                 Core[J]=Rim[J]-D*16;
             }
             for(int J=0;J<N;++J)
@@ -250,25 +255,62 @@ namespace LakeBanks
                 Bark.Face(Waist[J],Waist[K],Rim[K],Rim[J],Dark,J*.06);
                 Timber.Face(Rim[J],Rim[K],Core[K],Core[J],Cut,J*.09);
                 Bark.Face(Core[K],Core[J],C+Up*47,C+Up*47,Dark*.42f);
+                const FVector D=(Base[J]-C).GetSafeNormal2D();
+                if(J%2==0) continue;
+                const FVector SideRoot=Up^D;
+                const FVector Toe=C+D*R.FRandRange(115,208)+SideRoot*R.FRandRange(-53,56);
+                const FVector Foot=Ground(Toe.X,Toe.Y,-6);
+                const FVector Knee=FMath::Lerp(Foot,Waist[J],.48)+SideRoot*R.FRandRange(-18,21)-Up*14;
+                Limb(Bark,{Foot,Knee,Base[J]+Up*62,Waist[J]+SideRoot*8,FMath::Lerp(Waist[J],Rim[J],.63)},
+                    R.FRandRange(7,15),2.3,J%3?Moss:Dark,9);
+                const FVector Spur=Knee+D*39+SideRoot*52;
+                Limb(Bark,{Knee,Knee+D*18+SideRoot*35-Up*14,Ground(Spur.X,Spur.Y,-4)},7,.82,Moss,7);
+                if(J%4==1)
+                    Limb(Bark,{Waist[J],Rim[J],Rim[J]+D*4+Up*R.FRandRange(16,52)},8,1.2,Dark,8);
             }
-            Limb(Bark,{C+Up*55,C+FVector(13,-35,138),C+FVector(29,-67,261),C+FVector(41,-58,288)},27,2,Dark);
-            for(int J=0;J<6;++J)
+            Limb(Bark,{C+Up*55,C+FVector(13,-35,138),C+FVector(27,-58,218),C+FVector(32,-48,254)},27,2,Dark);
+            for(int I=0;I<74;++I)
             {
-                const FVector P=C+FVector(-47+J*2,18*FMath::Sin(J*1.7),46+J*12);
-                Limb(Cloth,{P,P+Up*4},13.,8.,FLinearColor(.37f,.2f,.086f));
+                const double X=C.X+R.FRandRange(-134,92),Y=C.Y+R.FRandRange(-171,159);
+                if(Ground(X,Y).Z>Water-6)
+                    Herb(I%4?TEXT("WhiteClover"):TEXT("BankFern"),Ground(X,Y,-1.8),R.FRandRange(.67,1.15),.84);
             }
-            Rock(213,793,{98,128,65},Moss);
-            Rock(142,664,{65,88,47},Dark);
+            // Broken ridges and small patches of moss break up the straight grain.
+            for(int I=0;I<184;++I)
+            {
+                const int J=R.RandRange(0,N-1), K=(J+1)%N;
+                const double T=R.FRand(), V=R.FRandRange(.17,.94);
+                const FVector Low=FMath::Lerp(Base[J],Base[K],T), Mid=FMath::Lerp(Waist[J],Waist[K],T);
+                const FVector Tip=FMath::Lerp(Rim[J],Rim[K],T);
+                const FVector P=I%3?FMath::Lerp(Low,Mid,V):FMath::Lerp(Mid,Tip,V);
+                const FVector D=(P-C).GetSafeNormal2D();
+                const FVector Axis=(I%3 ? Mid-Low : Tip-Mid).GetSafeNormal();
+                const double L=R.FRandRange(8,26);
+                Limb(Bark,{P-Axis*L-D*2,P+D*3,P+Axis*L},R.FRandRange(2.,5.3),.93,I%3?Moss:Dark*.65f,6);
+            }
+            for(int J=0;J<5;++J)
+            {
+                const FVector P=C+FVector(-57+J*2,R.FRandRange(-19,27),75+J*10+R.FRandRange(-3,3));
+                const double W=R.FRandRange(8.,13.);
+                Limb(Cloth,{P-Up*2,P,P+Up*2,P+Up*4},W,W*.39,FLinearColor(.15f,.061f,.018f),15);
+            }
+            for(int I=0;I<12;++I)
+            {
+                const double T=R.FRandRange(0.,1.);
+                const FVector Q=Ground(532+205*T,574+591*T,19);
+                Limb(Bark,{Q,Q+FVector(-27,8,15),Q+FVector(-43,2,17)},3.9,.85,Moss,7);
+            }
             Limb(Bark,{Ground(532,574,18),Ground(601,843,24),Ground(737,1167,23)},23,11,Moss);
             break;
         }
         case 6:
             Limb(Birch,{Ground(386,780,17),Ground(303,958,14),Ground(237,1215,9)},17,9,Silver);
-            Rock(Shore(-543)+46,-543,{49,57,43},Dark);
+            Cobble(*this,R,Shore(-543)+46,-543,52,.36);
             break;
         case 7:
             Roots(Ground(724,12),10,203,Dark);
-            Limb(Bark,{Ground(745,-581,29),Ground(1082,-259,37),Ground(1293,228,21)},27,14,Moss);
+            Limb(Bark,{Ground(745,-581,29),Ground(1082,-259,97),Ground(1293,228,21)},27,14,Moss);
+            Limb(Bark,{Ground(1082,-259,94),Ground(1167,-285,151),Ground(1216,-273,164)},12,4,Moss);
             for(int J=0; J<4; ++J)
             {
                 const double X=635+J*165, Y=Trail(X);
@@ -279,38 +321,75 @@ namespace LakeBanks
         {
             // Continuous eroded clay face. A low fringe wraps the irregular overhang.
             FVector Prev[6];
-            for(int K=0;K<=63;++K)
+            TArray<FVector2D> Clods;
+            constexpr int Cuts=172;
+            for(int K=0;K<=Cuts;++K)
             {
-                const double Y=-1280+K*18.4;
-                const double X=629+47*FMath::Sin(K*.17)+22*FMath::Cos(K*.31)+R.FRandRange(-9,9);
-                const double H=FMath::Sin(PI*K/63.)*(94+R.FRandRange(-8,7)+13*FMath::Cos(K*.19));
-                FVector Line[]={ Ground(X-139,Y,-12),Ground(X-53,Y,H*.19),Ground(X+4,Y,H*.63),
-                    Ground(X-6,Y,H*.94),Ground(X+29,Y,H),Ground(X+228,Y,-11) };
+                const double Y=-1280+K*(1159./Cuts);
+                const double Flute=FMath::PerlinNoise1D(Y/34.)*13.+FMath::PerlinNoise1D(Y/12.)*3.;
+                const double X=629+47*FMath::Sin(K*.062)+22*FMath::Cos(K*.114)+Flute;
+                const double H=FMath::Sin(PI*K/Cuts)*(129+Flute*.55+14*FMath::Cos(K*.071));
+                FVector Line[]={ Ground(X-139,Y,-12),Ground(X-53,Y,H*.19),Ground(X+Flute*.64,Y,H*.66),
+                    Ground(X-6,Y,H*.91),Ground(X+14,Y,H),Ground(X+228,Y,-11) };
                 if(K)
                 {
                     for(int J=0;J<5;++J)
                     {
                         const FLinearColor Tint=J>2?FLinearColor(.23f,.26f,.08f):
                             FLinearColor(.88f,.48f,.22f)*R.FRandRange(.74,.96);
-                        Stone.Face(Prev[J],Prev[J+1],Line[J+1],Line[J],Tint,J*.24,K*.08);
+                        Stone.Face(Prev[J],Prev[J+1],Line[J+1],Line[J],Tint,J*.24,K*.029);
+                        if(K>1)
+                        {
+                            // Average adjacent flutes across the cut, keeping the lip sharp.
+                            const int First=Stone.Normals.Num()-4;
+                            const int Last=First-5*4;
+                            for(int Endpoint=0;Endpoint<2;++Endpoint)
+                            {
+                                FVector& A=Stone.Normals[First+Endpoint];
+                                FVector& B=Stone.Normals[Last+3-Endpoint];
+                                A=B=(A+B).GetSafeNormal();
+                            }
+                        }
                     }
                 }
                 for(int J=0;J<6;++J) Prev[J]=Line[J];
-                for(int J=0; J<5; ++J)
+                for(int J=0; J<2; ++J)
                 {
                     const double T=R.FRandRange(.02,.9);
                     const FVector P=FMath::Lerp(Line[4],Line[5],T)-Up*4;
                     Herb(J%2?TEXT("VillageFescue"):TEXT("PierTuft"),P,R.FRandRange(.55,.95),.59);
                 }
                 Herb(TEXT("Grass_A"),Line[3]-Up*3,.85,.64);
-                if(K%5==1) Limb(Bark,{Line[3],Line[2]-FVector(11,4,0),Line[1]},2.8,.5,Dark);
+                if(K%5==1 && H>29) Clods.Emplace(X-R.FRandRange(89,168),Y);
+                if(K%7==1)
+                {
+                    const FVector Knee=Line[2]-FVector(13,4,0);
+                    Limb(Bark,{Line[3],Knee,Line[1]},2.1,.42,Dark,7);
+                    Limb(Bark,{Knee,Knee+FVector(-16,17,-21),Knee+FVector(-23,24,-38)},1.3,.36,Dark,6);
+                }
+
             }
+            for(const auto& P:Clods)
+                Rock(P.X,P.Y,FVector(17,24,14)*R.FRandRange(.42,1.19),Rust);
             break;
         }
         case 10:
             Roots(Ground(533,-1180),13,228,Dark);
-            Rock(498,318,{64,97,44},Moss);
-            Rock(484,-737,{73,77,40},Moss);
+            Cobble(*this,R,498,318,79,.98);
+            Cobble(*this,R,484,-737,81,.88);
+            {
+                const FVector Stump=Ground(639,-609,-9);
+                Roots(Stump,7,114,Moss);
+                Limb(Bark,{Stump,Stump+Up*31,Stump+Up*58},46,32,Moss,16);
+                Limb(Timber,{Stump+Up*58,Stump+Up*58.7},28,27,Cut,16);
+                for(int J=0;J<10;++J)
+                {
+                    const FVector P=Ground(573+R.FRandRange(-28,23),-560+R.FRandRange(-57,42),-2);
+                    const double H=R.FRandRange(8,19);
+                    Limb(Timber,{P,P+Up*H},2.6,1.7,Cut,7);
+                    Limb(Cloth,{P+Up*H,P+Up*(H+2),P+Up*(H+H*.39)},H*.54,1.3,FLinearColor(.51f,.18f,.046f),10);
+                }
+            }
             break;
         case 12:
         {
@@ -319,7 +398,14 @@ namespace LakeBanks
             Limb(Bark,{C,C+Up*63,C+FVector(47,113,231),C+FVector(72,147,514)},56,26,Dark,18);
             Limb(Bark,{C,C+FVector(-18,-44,98),C+FVector(-49,-165,296),C+FVector(-88,-193,504)},50,21,Dark,18);
             Limb(Bark,{C+FVector(-39,-123,244),C+FVector(-132,-263,321),C+FVector(-218,-472,391)},22,9,Dark);
-            Limb(Bark,{Ground(404,685,20),Ground(434,908,18)},23,17,Dark);
+            // Two old log rounds carry a single level seat under the fork.
+            const double Top=FMath::Max(Ground(395,711).Z,Ground(413,888).Z)+39;
+            for(double Y:{711.,888.})
+            {
+                const FVector P=Ground(404+(Y-798)*.10,Y,-4);
+                Limb(Bark,{P,FVector(P.X,P.Y,Top)},22,18,Dark,15);
+            }
+            Timber.Board(FVector(392,677,Top+3),FVector(416,919,Top+3),46.,7.,Plank*1.14f);
             break;
         }
         case 13:
@@ -327,13 +413,38 @@ namespace LakeBanks
             const FVector C=Ground(383,568);
             Roots(C,13,287,FLinearColor(.52f,.39f,.24f)); Roots(Ground(702,1138),12,244,Dark);
             Limb(Bark,{C-Up*11,C+Up*31,C+Up*78,C+Up*128},43,13,Dark,17);
-            Rock(Shore(941)+67,941,{103,129,77},FLinearColor(.62f,.59f,.49f));
+            for(int J=0;J<9;++J)
+            {
+                const double Y=412+J*39;
+                const FVector P=Ground(229+61*FMath::Sin(J*.57),Y,7);
+                Limb(Bark,{C+Up*45,P+Up*7,Ground(P.X-55,Y+19,-4)},12,1.5,Rust,9);
+            }
             break;
         }
         case 14: Wreck(); break;
-        case 16: Roots(Ground(Shore(-699)+60,-699),11,153,Dark); break;
+        case 16: Roots(Ground(Shore(-624)+52,-624),11,153,Dark); break;
+        case 17:
+            // A low woven fringe of roots and turf softens the steep mesh lip.
+            // No collision, no change to the walking shelf or the depth grid.
+            for(int J=0;J<371;++J)
+            {
+                const double Y=R.FRandRange(-307,303);
+                const double X=Shore(Y)+R.FRandRange(28,103);
+                if(X>107 || Ground(X,Y).Z<Water+4) continue;
+                const FVector P=Ground(X,Y,-1.3);
+                Herb(J%4?TEXT("Grass_Low"):TEXT("WhiteClover"),P,R.FRandRange(.67,1.14),R.FRandRange(.42,.79));
+            }
+            for(int J=0;J<48;++J)
+            {
+                const double Y=R.FRandRange(-464,477);
+                if(FMath::Abs(Y)<157) continue;
+                const double X=Shore(Y);
+                Limb(Bark,{Ground(X+51,Y,1),Ground(X+17,Y+13,2),Ground(X-14,Y+17,-4)},1.4,.27,Dark,6);
+            }
+            break;
         case 18:
-            Rock(Shore(-643)+66,-643,{84,106,114},FLinearColor(1.f,.53f,.41f));
+            Rock(Shore(-643)+66,-643,{80,91,101},FLinearColor(.94f,.51f,.43f,.23f));
+            Rock(Shore(-556)+48,-556,{59,54,73},FLinearColor(.86f,.48f,.44f,.28f));
             Rock(Shore(-782)+26,-782,{58,53,49},Dark);
             Rock(312,-748,{119,174,68},Silver);
             Rock(539,-853,{148,202,73},FLinearColor(.72f,.69f,.57f));
@@ -362,9 +473,13 @@ namespace LakeBanks
         }
         }
         Install(Timber,TEXT("/Game/Village/Lakeside/Pier/M_SkiffTimber.M_SkiffTimber"));
-        Install(Bark,TEXT("/Game/Plants/Banks/M_BankBark.M_BankBark"));
-        Install(Birch,TEXT("/Game/Plants/Banks/M_BankBirch.M_BankBirch"));
-        Install(Stone,TEXT("/Game/Plants/Banks/M_BankStone.M_BankStone"));
+        Install(Bark,Id>=5 ? TEXT("/Game/Plants/Banks/M_ShoreBark.M_ShoreBark")
+                           : TEXT("/Game/Plants/Banks/M_BankBark.M_BankBark"));
+        Install(Birch,Id>=4 ? TEXT("/Game/Plants/Banks/M_OutflowBirch.M_OutflowBirch")
+                            : TEXT("/Game/Plants/Banks/M_BankBirch.M_BankBirch"));
+        Install(Stone,Id==8 ? TEXT("/Game/Plants/Banks/M_ShoreScarp.M_ShoreScarp") :
+                      Id>=4 ? TEXT("/Game/Plants/Banks/M_OutflowStone.M_OutflowStone")
+                            : TEXT("/Game/Plants/Banks/M_BankStone.M_BankStone"));
         Install(Cloth,TEXT("/Game/Plants/Banks/M_BankCanvas.M_BankCanvas"));
     }
 }

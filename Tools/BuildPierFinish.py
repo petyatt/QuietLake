@@ -63,9 +63,9 @@ def deck():
     atlas = 'Textures/T_Pier_'
     # Deck origin is at walking height. Pilings get a tide mark around 85 cm below it.
     local = g.node('LocalPosition')
-    damp = g.code('return 1.-smoothstep(-81.,-33.,P.z + (A.r-.3)*16.);', 1,
+    damp = g.code('return 1.-smoothstep(-72.,-21.,P.z + (A.r-.3)*23.);', 1,
                   P=local, A=g.sample(atlas+'Base'))
-    c = g.code('return pow(max(A.rgb,.001),1.22)*float3(.48,.46,.44)*(1.-.60*Wet);',
+    c = g.code('return pow(max(A.rgb,.001),1.28)*float3(.52,.51,.50)*lerp(1.,float3(.27,.28,.20),Wet);',
                A=g.sample(atlas+'Base'), Wet=damp)
     r = g.code('return clamp(R.r*.8+.16-.3*Wet,.22,.95);', 1,
                R=g.sample(atlas+'Rough',sampler.SAMPLERTYPE_LINEAR_GRAYSCALE), Wet=damp)
@@ -103,16 +103,19 @@ def trail():
     wear = g.code("""
 float d = UV.y;
 float x = abs(UV.x-.072*sin(1.36*d)-.04*sin(2.8*d));
-float noise = (G.r-E.g)*.59 + .038*sin(4.3*d+UV.x*7) + .04*sin(14.3*d-UV.x*11);
+float noise = (G.r-E.g)*.71 + (P.b-.5)*.19 + .054*sin(4.3*d+UV.x*7) + .05*sin(14.3*d-UV.x*11);
 float rut = abs(x-.615-.067*sin(d*1.57+UV.x*2));
-float tread = 1.-smoothstep(.091,.39,rut+noise);
-float scuffs = P.r + noise*1.72 + (G.g-.37)*.37;
+float tread = 1.-smoothstep(.08,.365,rut+noise);
+float scuffs = P.r + noise*1.15 + (G.g-.37)*.32;
 return saturate(max(tread*(1.-smoothstep(-4.3,-2.2,d)),scuffs));
 """,1,UV=uv,G=grit,E=earth,P=profile)
     color = g.code("""
-float3 sun = pow(max(.002,lerp(E.rgb,G.rgb,.56)),1.54)*float3(.357,.379,.401);
-float3 damp = lerp(sun,M.rgb*.28,.61)*.57;
-return lerp(sun,damp,P.g)*(.41+.59*W)*(.61+.74*P.b);
+// Dry stone shows through the sandy ruts. The low spots by the water stay dark.
+float3 grit = lerp(E.rgb,G.rgb,smoothstep(.12,.80,P.b));
+float luma = dot(grit,float3(.32,.52,.16));
+float3 dry = pow(max(.002,lerp(grit,luma.xxx,.55)),1.72)*float3(.71,.66,.55);
+float3 wet = lerp(dry,M.rgb*.29,.57)*.51;
+return lerp(dry,wet,P.g)*(.55+.45*W)*(.69+.66*P.b);
 """, E=earth,G=grit,M=mud,W=wear,P=profile)
     mask = g.code('return W-.08;',1,W=wear)
     g.save(color,g.sample(road+'dry_ground_rocks_N',sampler.SAMPLERTYPE_NORMAL,q),
@@ -121,5 +124,6 @@ return lerp(sun,damp,P.g)*(.41+.59*W)*(.61+.74*P.b);
 
 if '-PierTrailOnly' not in ue.SystemLibrary.get_command_line():
     deck()
-    timber()
+    if '-KeepSkiff' not in ue.SystemLibrary.get_command_line():
+        timber()
 trail()

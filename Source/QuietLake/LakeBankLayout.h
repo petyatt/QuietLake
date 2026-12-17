@@ -53,4 +53,13 @@ namespace LakeBanks
         void Roots(FVector Centre,int Count,double Reach,FLinearColor Tint);
         void Rock(double X,double Y,FVector Size,FLinearColor Tint);
     };
+
+    // Root collar and the corresponding pawn obstacle use the same shoreline sample.
+    constexpr double AlderInset=42., AlderSide=783.;
+    void ReplaceOldAlder(const FBank& Bank);
+    void DressAlders(FBank& Bank);
+    void DressOutflow(FBank& Bank);
+    void Cobble(FBank& B,FRandomStream& R,double X,double Y,double Radius,double Moss);
+    void Fern(FJoinery& Leaves,FRandomStream& R,const FVector& Base,double Size);
+    void DressShoreDetail(FBank& Bank);
 }

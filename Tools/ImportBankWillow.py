@@ -39,7 +39,7 @@ return UV.x < 0 ? float3(.073,.045,.015) :
         if camp and prop == 'SUBSURFACE_COLOR':
             code = """
 return UV.x<0 ? float3(0,0,0) :
-    lerp(float3(.017,.028,.007),float3(.086,.125,.028),saturate(UV.x));
+    lerp(float3(.008,.014,.004),float3(.054,.078,.016),saturate(UV.x));
 """
         pins = []
         for key in inputs:
@@ -93,7 +93,10 @@ float bend = saturate(UV.y)*sqrt(saturate(Wind))*39;
 float cross = .21*sin(Seconds*2.4+phase+Pos.z*.006);
 return float3((dir*sway+float2(-dir.y,dir.x)*cross)*bend, .083*sway*bend);
 """,UV=uv,Pos=world,Seconds=node('Time'),**weather)
-    rough = node('Constant',r=.79 if slot=='Bark' else .62)
+    # Keep sunlight on the edges of the willow without a white sheen across the crown.
+    if camp and slot == 'Shoots':
+        lib.connect_material_property(node('Constant',r=.24),'',u.MaterialProperty.MP_SPECULAR)
+    rough = node('Constant',r=.79 if slot=='Bark' else (.73 if camp else .62))
     lib.connect_material_property(rough,'',u.MaterialProperty.MP_ROUGHNESS)
     lib.layout_material_expressions(mat)
     errors = lib.recompile_material(mat)

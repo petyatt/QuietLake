@@ -87,7 +87,7 @@ h1{font-size:24px}h1 small{display:none}.controls{gap:5px}.controls button{width
  <path d="M4 29H39M45 29H62M16 33H57M25 37H43" stroke="#315d4b" stroke-width="1.8" stroke-linecap="round"/>
  <path d="M11 20V4M6 21L4 10M17 20L19 9" stroke="#315d4b" stroke-width="1.6"/><path d="M11 8V3M4 12L3 8M19 10L20 6" stroke="#315d4b" stroke-width="3" stroke-linecap="round"/>
  </svg>Берега Тихого озера</div>
- <div class="switch" role="group" aria-label="Выбор серии"><button id="new" aria-pressed="true">Осталось 18</button><button id="all" aria-pressed="false">Все 19</button></div>
+ <div class="switch" role="group" aria-label="Выбор серии"><button id="new" aria-pressed="false">№ 05–19</button><button id="all" aria-pressed="true">Все 19</button></div>
 </header>
 <div class="layout">
 <aside>
@@ -109,7 +109,7 @@ h1{font-size:24px}h1 small{display:none}.controls{gap:5px}.controls button{width
   <div id="frame">
     <img id="hero" alt="">
     <div id="both" hidden>
-     <img id="before" alt="Исходный берег в игре">
+     <img id="before" alt="Берег в игре">
      <span class="tag left">В игре</span><span class="tag right">Референс</span>
      <div id="divider"></div>
      <input id="slider" aria-label="Доля игрового кадра слева" type="range" min="0" max="100" value="50">
@@ -119,31 +119,32 @@ h1{font-size:24px}h1 small{display:none}.controls{gap:5px}.controls button{width
  </article>
 </main>
 </div>
+<script src="sites.js"></script>
 <script>
-const data=[{"i":1,"id":"01_Camp","name":"Лагерь","caption":"Палатка под деревом, бревенчатая лавка и дрова у очага. Между ними остаётся проход к настилу.","recent":false},{"i":2,"id":"02_Pier","name":"Мостки","caption":"У длинных мостков привязана старая лодка с вёслами. Она стоит у первых свай, оставляя дальний конец настила свободным.","recent":true},{"i":3,"id":"03_Alders","name":"Ольхи","caption":"У самой воды ольха расходится на несколько стволов. Из-под обнажённых корней видна тёмная земля, по другую сторону тропы густо растёт осока.","recent":true},{"i":4,"id":"04_Outflow","name":"Исток","caption":"Мелкая галька, папоротники и поваленная берёза слева отмечают направление к истоку. Само русло остаётся за краем игрового кадра.","recent":true},{"i":5,"id":"05_Pool","name":"Омут","caption":"Расколотый пень у воды, еловые лапы и папоротники. Узкая тропа выходит на сухую площадку.","recent":false},{"i":6,"id":"06_BirchRidge","name":"Берёзовая гряда","caption":"Три белых ствола слева отмечают начало тропы через берёзовую рощу. На освещённом склоне среди высокой травы рассыпаны ромашки.","recent":true},{"i":7,"id":"07_Ravine","name":"Овраг","caption":"Тропа выходит из тенистого оврага на сухой берег. Корни образуют ступени. В игре глубину ложбины можно подчеркнуть папоротниками и тенями.","recent":true},{"i":8,"id":"08_ClayBluff","name":"Под яром","caption":"За площадкой слева из-под дёрна проступает рыжая глина. Полоску обрыва можно сделать на существующем склоне, сохранив ровный подход к воде.","recent":true},{"i":9,"id":"09_NorthReach","name":"Северный плёс","caption":"Наклонённая берёзка стоит одна среди жёлтых лютиков. Через открытый луг к воде ведёт широкая примятая тропа.","recent":true},{"i":10,"id":"10_ForestBank","name":"Лесной берег","caption":"Под елями тропа огибает мшистый пень с грибами. У настила лежит короткое бревно. При переносе в игру грибы стоит сделать мельче.","recent":true},{"i":11,"id":"11_Sandbar","name":"Отмель","caption":"У деревенской дороги тропинка выходит на светлый песок со следами у самой воды. Кувшинки растут двумя группами по бокам от настила.","recent":true},{"i":12,"id":"12_Reach","name":"Плёс","caption":"Рядом с развилкой старого дерева стоит лавка из доски и двух чурбаков. Перед ней открытый берег, слева полоска клевера и ромашек.","recent":true},{"i":13,"id":"13_PineBluff","name":"Сосновый яр","caption":"Корни сосны обнажились над песком. На концепте уступ круче, чем в игре. Для переноса предлагаю подчеркнуть его песком и корнями, сохранив рельеф.","recent":false},{"i":14,"id":"14_Snags","name":"Коряжник","caption":"Справа упавшая берёза тянется над водой, рядом торчат старые сучья. Важно оставить коряги сбоку, чтобы рыбу можно было подвести к настилу.","recent":true},{"i":15,"id":"15_Headwaters","name":"Верховье","caption":"За узким проходом между зарослями рогоза видна лесная тропинка в утренней дымке. У воды цветут жёлтые ирисы и розовый дербенник.","recent":true},{"i":16,"id":"16_Bay","name":"Залив","caption":"Ива склоняется к кувшинкам слева. Справа растут рогоз и дербенник. Между зарослями остаётся окно для заброса.","recent":false},{"i":17,"id":"17_Meadow","name":"Луговая бровка","caption":"Вдоль тропы к настилу растут ромашки, васильки и клевер. За лугом видны знакомые избы и изгородь.","recent":false},{"i":18,"id":"18_ByRidge","name":"У гряды","caption":"От деревенской изгороди к воде спускается гряда плоских валунов. Ближе всех к воде лежит большой расколотый камень с розоватым сколом.","recent":true},{"i":19,"id":"19_VillageEdge","name":"За деревней","caption":"Под деревом у крайних огородов лежит перевёрнутая лодка с выцветшей синей краской. Вдоль покосившейся изгороди уходит узкая тропинка.","recent":true}];
+const data=sites;
 const $=id=>document.getElementById(id);
 const views=[...document.querySelectorAll('[data-view]')];
-const finished = new Set(['01_Camp']);
+const finished=new Set(data.map(p=>p.id));
 const path=(p,kind='Reference')=>finished.has(p.id) && kind!=='Reference'
- ? p.id+'/Game/'+(kind==='Bank'?'Camp':kind)+'.png' : p.id+'_'+kind+'.png';
+ ? p.id+'/Game/'+(kind==='Bank'?p.id.slice(3):kind)+'.png' : p.id+'_'+kind+'.png';
 const setPressed=(b,v)=>b.setAttribute('aria-pressed',String(v));
 const digits=n=>String(n).padStart(2,'0');
 let place=data.find(s=>s.i===Number(location.hash.slice(1)))||data[0];
-let mode='Reference', recent=false, isGrid=false, subset=[];
+let mode='Bank', recent=false, isGrid=false, subset=[];
 function item(s,grid){
  const b=document.createElement('button'),img=new Image(),label=document.createElement('span'),num=document.createElement('small');
- img.alt='';img.decoding='async';img.src=path(s);
+ img.alt='';img.decoding='async';img.src=path(s,'Bank');
  num.textContent=digits(s.i);label.append(num,s.name,finished.has(s.id)?' ✓':'');b.append(img,label);b.dataset.id=s.id;
- b.onclick=()=>{place=s;if(grid)mode='Reference';isGrid=false;render();};
+ b.onclick=()=>{place=s;if(grid)mode='Bank';isGrid=false;render();};
  return b;
 }
 function build(){
- subset=data.filter(s=>!recent||!finished.has(s.id));
+ subset=data.filter(s=>!recent||s.i>=5);
  if(!subset.includes(place))place=subset[0];
  setPressed($('new'),recent);setPressed($('all'),!recent);
  $('spots').replaceChildren(...subset.map(s=>item(s,false)));
  $('cards').replaceChildren(...subset.map(s=>item(s,true)));
- $('galleryName').textContent=recent?'Ждут доработки':'Все места ловли';
+ $('galleryName').textContent=recent?'От Омута до деревни':'Все места ловли';
  render();
 }
 function render(){
@@ -154,6 +155,7 @@ function render(){
  [...$('spots').children].forEach((el,j)=>el.setAttribute('aria-current',String(!isGrid&&j===pos)));
  if(isGrid){window.scrollTo(0,0);return}
  $('spots').children[pos].scrollIntoView({block:'nearest',inline:'nearest'});
+ if(location.hash!==('#'+place.i))history.replaceState(null,'','#'+place.i);
  $('name').textContent=place.name;$('number').textContent=digits(place.i);
  $('count').textContent=(pos+1)+' / '+subset.length;
  document.title=place.name+' · Берега Тихого озера';
@@ -166,8 +168,8 @@ function render(){
  const info={
   Reference:['Ориентиры',place.caption],
   Compare:['Сравнение','Передвиньте ползунок. Слева берег в игре, справа замысел оформления. Контуры и ракурс могут слегка отличаться.'],
-  Bank:finished.has(place.id)?['В игре','Вид с воды после оформления лагеря. В альбоме места доступны старый кадр, проход к палатке и ночной костёр.']:['Кадр из игры','Вид с воды на берег до оформления. Этот кадр послужил основой для референса.'],
-  Cast:finished.has(place.id)?['В игре','Вид с места заброса. Проход к настилу свободен.']:['Кадр из игры',place.i===2?'Вид от входа на мостки вдоль настила. Лодку на референсе предлагаю привязать у берега, в стороне от места заброса.':'Вид на озеро с места ловли до оформления. По этому ракурсу можно сверить края зарослей и направление заброса.']
+  Bank:finished.has(place.id)?['В игре','Вид с воды после обустройства. В альбоме места можно сравнить его с ранним кадром и посмотреть берег с других ракурсов.']:['Кадр из игры','Вид с воды на берег до оформления. Этот кадр послужил основой для референса.'],
+  Cast:finished.has(place.id)?['В игре',place.i===2?'Вид с конца мостков. Лодка остаётся за спиной, перед рыбаком открытая вода.':place.i===3?'Вид с открытой площадки между ольхами. Заросли остаются по сторонам.':'Вид с места заброса. Перед игроком открытая вода.']:['Кадр из игры','Вид на озеро с места ловли до оформления. По этому ракурсу можно сверить края зарослей и направление заброса.']
  }[mode];
  $('label').textContent=info[0];$('caption').textContent=info[1];
 }
