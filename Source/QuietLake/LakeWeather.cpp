@@ -17,7 +17,6 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
-#include "Components/SpotLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Components/VolumetricCloudComponent.h"
@@ -50,60 +49,97 @@ namespace
     constexpr float FogThreshold = 0.55f;
     constexpr float DrizzleThreshold = 0.08f;
 
-    // Only soften clear mornings near the bank, fading out on dives and aerial views.
-    float MorningLight(const FVector& Eye, float Elevation, const FLakeWeatherState& W, float Fog)
+    float ClearLight(const FLakeWeatherState& W, float Fog)
     {
-        const float Height = Eye.Z - LakeMap::SurfaceZ;
-        const float Bank = S(0.f, 50.f, Height) * (1.f - S(650.f, 1800.f, Height));
-        const float Morning = S(6.f, 15.f, Elevation) * (1.f - S(28.f, 45.f, Elevation));
-        const float Clear = (1.f - S(.35f, .75f, W.Cloud)) * (1.f - S(.01f, DrizzleThreshold, W.Rain)) * (1.f - S(.2f, FogThreshold, Fog));
-        return Bank * Morning * Clear;
+        return (1.f - S(.35f, .75f, W.Cloud)) * (1.f - S(.01f, DrizzleThreshold, W.Rain)) * (1.f - S(.2f, FogThreshold, Fog));
     }
 
-    float AlderInfluence(const FVector& Eye)
-    {
-        const float Distance = FVector2D::Distance(FVector2D(Eye), LakeMap::Spots()[2].Location);
-        return 1.f - S(1750.f, 3150.f, Distance);
-    }
+    // Keep the actual sky independent of the viewer, including during dives.
+    float DaylightBlend(float Elevation) { return S(7.f, 22.f, Elevation); }
 
-    float OutflowInfluence(const FVector& Eye)
+    // Sun elevation drives the same continuous hand-off on both horizons.
+    // The sky can light up long before it is high enough to cast a shadow.
+    struct FTwilightLight
     {
-        const float Distance = FVector2D::Distance(FVector2D(Eye), LakeMap::Spots()[3].Location);
-        return 1.f - S(1650.f, 2950.f, Distance);
-    }
+        float BlueHour;
+        float Horizon;
+        float LowSun;
+        float Direct;
+        float ClearTwilight;
+        float Grazing;
+        float MoonBeam;
 
-    // Match the other four banks' morning response. The maximum is continuous
-    // between adjacent sites. Do not accumulate additional exposure in overlaps.
-    float ShoreInfluence(const FVector& Eye)
-    {
-        static constexpr float Weights[] = {
-            1.f,.78f,.94f,.96f,.87f, .97f,.36f,.74f,.92f,.83f, 1.f,.81f,.09f,.69f,.69f
-        };
-        const auto& Spots = LakeMap::Spots();
-        float Weight = 0.f;
-        for (int32 I=0; I<int32(UE_ARRAY_COUNT(Weights)) && Spots.IsValidIndex(I+4); ++I)
+        float DawnWeight(bool bMorning) const
         {
-            const double D2 = FVector2D::DistSquared(FVector2D(Eye), Spots[I+4].Location);
-            if (D2 < 2950.*2950.)
-                Weight = FMath::Max(Weight, Weights[I] * (1.f - S(1650.f, 2950.f, FMath::Sqrt(D2))));
+            return bMorning ? FMath::Min(1.f, ClearTwilight + Grazing) : 0.f;
         }
-        return Weight;
+
+        float MorningHaze(bool bMorning, float Wind) const
+        {
+            // Use both shoulders so the haze persists through sunrise.
+            return DawnWeight(bMorning) * (1.f - S(.36f, .75f, Wind));
+        }
+    };
+
+    FTwilightLight TwilightLight(float Elevation, const FLakeWeatherState& W, float Fog)
+    {
+        const float Horizon = S(-12.5f, -5.8f, Elevation) * (1.f - S(-1.f, 7.5f, Elevation));
+        const float OpenSky = 1.f - .65f * S(.35f, 1.f, FMath::Max(W.Cloud, W.Rain));
+        // Keep the cool contribution out of sunlit fog once direct rays take over.
+        const float BlueHour = Horizon * (1.f - S(-.5f, 4.f, Elevation)) * OpenSky * (1.f - .55f * S(.2f, .8f, Fog));
+        const float Clear = ClearLight(W, Fog);
+        const float LowSun = S(-1.f, 2.f, Elevation) * (1.f - S(12.f, 22.f, Elevation)) * Clear;
+        // The open sky still lights the shade after the first rays reach the treetops.
+        const float Grazing = LowSun * S(-1.f, 5.f, Elevation) * (1.f - S(7.f, 14.f, Elevation));
+        const float MoonBeam = 1.f - S(-12.f, -7.5f, Elevation);
+        return { BlueHour, Horizon, LowSun, S(0.f, 3.f, Elevation), BlueHour * Clear, Grazing, MoonBeam };
     }
 
-    float CampInfluence(const FVector& Eye)
+    // Separate diffuse light on the shore from the sky radiance seen in reflections.
+    // This is world lighting, independent of the player's position and view direction.
+    struct FTwilightSky
     {
-        const float Distance = FVector2D::Distance(FVector2D(Eye), LakeMap::Spots()[0].Location);
-        return 1.f - S(1500.f, 3600.f, Distance);
+        float FillLux = 0.f;
+        float SkyScale = 1.f;
+        float Blush = 0.f;
+    };
+
+    FTwilightSky TwilightSky(const FTwilightLight& Light, float Elevation, bool bMorning)
+    {
+        const float Weight = FMath::Min(1.f, Light.ClearTwilight + Light.Grazing);
+        const float FirstSun = S(0.f, 6.f, Elevation);
+        const float Predawn = 1.f - S(-8.f, -3.f, Elevation);
+        FTwilightSky Result;
+        const float SkyLux = bMorning ? .086f + .014f * Predawn + .96f * FirstSun : .044f + .46f * FirstSun;
+        Result.FillLux = Weight * SkyLux;
+        Result.SkyScale = 1.f - Weight * (.31f + .32f * S(-8.f, 2.f, Elevation));
+        Result.Blush = FMath::Max(Light.ClearTwilight * S(-9.f, -2.f, Elevation), bMorning ? 0.f : .36f * Light.LowSun);
+        return Result;
     }
 
-    // Follow the entire deck, so walking from the lane to the last post keeps
-    // the same exposure. The camp's local fill lights are independent of this.
-    float PierInfluence(const FVector& Eye)
+    float AboveWater(const FVector& Eye)
     {
-        const auto& Pier = LakeMap::Pier();
-        const FVector2D Delta = FVector2D(Eye) - Pier.Root;
-        const double Along = FMath::Clamp(Delta.Dot(Pier.Dir), 0., double(Pier.Length));
-        return 1.f - S(1600.f, 3200.f, (Delta - Pier.Dir * Along).Size());
+        return S(0.f, 50.f, Eye.Z - LakeMap::SurfaceZ);
+    }
+
+    // One daylight curve for the whole lake. Interpolate the exposure in stops
+    // to avoid a bright band where the low sun hands off to full daylight.
+    struct FLakeDaylight
+    {
+        float Sky;
+        float Softness;
+        float ExposureCut;
+    };
+
+    FLakeDaylight LakeDaylight(float Elevation, const FLakeWeatherState& W, float Fog)
+    {
+        const float Clear = ClearLight(W, Fog);
+        const float Strength = S(-1.f, 2.f, Elevation) * Clear;
+        const float Day = DaylightBlend(Elevation);
+        const float High = S(27.f, 51.f, Elevation);
+        const float Softness = FMath::Lerp(.78f, 1.f, Day) - .33f * High;
+        const float Cut = FMath::Lerp(1.16f, .86f, Day) - .17f * High;
+        return { Day * Clear, Strength * Softness, Strength * Cut };
     }
 
     /** Typical weathers with ranges for each value; the server rolls one and blends towards it. */
@@ -123,47 +159,130 @@ namespace
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeCampLightTest, "QuietLake.World.CampMorningLight",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeTwilightTest, "QuietLake.World.Twilight",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLakeCampLightTest::RunTest(const FString& Parameters)
+bool FLakeTwilightTest::RunTest(const FString& Parameters)
 {
-    const FVector Eye(LakeMap::Spots()[0].Location, LakeMap::SurfaceZ + 165.f);
     FLakeWeatherState Clear;
-    Clear.Cloud = .08f;
     Clear.Fog = 0.f;
-    auto Weight = [&](float Radius, float Altitude = 25.f)
+    auto Light = [&](float E) { return TwilightLight(E, Clear, Clear.Fog); };
+    TestEqual(TEXT("Moon alone at midnight"), Light(-17.f).Horizon, 0.f);
+    TestTrue(TEXT("Blue hour reaches the predawn bank"), Light(-7.8f).BlueHour > .5f);
+    TestTrue(TEXT("Sky still lit after sunset"), Light(-4.8f).BlueHour > .9f);
+    TestEqual(TEXT("No glint before sunrise"), Light(-1.4f).Direct, 0.f);
+    TestEqual(TEXT("No direct light on the horizon"), Light(0.f).Direct, 0.f);
+    TestEqual(TEXT("Golden hour softens the sun"), Light(5.f).LowSun, 1.f);
+    TestEqual(TEXT("No overlap with the approved 8am light"), Light(22.4f).LowSun, 0.f);
+    TestEqual(TEXT("No noon fill"), Light(51.f).BlueHour, 0.f);
+    TestEqual(TEXT("Full moon beam at night"), Light(-17.f).MoonBeam, 1.f);
+    TestEqual(TEXT("No moon shadows in blue hour"), Light(-7.5f).MoonBeam, 0.f);
+    TestEqual(TEXT("Clear sky fills the bank at dawn"), Light(-1.5f).ClearTwilight, 1.f);
+    TestEqual(TEXT("Cool shade under first sunlight"), Light(6.f).Grazing, 1.f);
+    TestEqual(TEXT("No correction at 19:00"), Light(14.f).Grazing, 0.f);
+    TestTrue(TEXT("Haze through sunrise"), Light(2.f).MorningHaze(true, .51f) > .4f);
+    TestEqual(TEXT("Evening is free of morning haze"), Light(2.f).MorningHaze(false, .1f), 0.f);
+    TestEqual(TEXT("Wind clears the bank"), Light(6.f).MorningHaze(true, .8f), 0.f);
+    const FTwilightSky Early = TwilightSky(Light(-1.5f), -1.5f, true);
+    TestTrue(TEXT("Diffuse light lifts the bank while the reflection softens"),
+        Early.FillLux > 0.f && Early.SkyScale < 1.f && Early.Blush > .9f);
+    auto Unchanged = [](const FTwilightSky& D)
     {
-        const FVector View = Eye + FVector(Radius, 0, 0);
-        return MorningLight(View, Altitude, Clear, Clear.Fog) * CampInfluence(View);
+        return D.FillLux == 0.f && D.SkyScale == 1.f && D.Blush == 0.f;
     };
-    TestEqual(TEXT("Boardwalk"), Weight(0.f), 1.f);
-    TestEqual(TEXT("From the lake"), Weight(905.f), 1.f);
-    TestEqual(TEXT("Halfway through the bank transition"), Weight(2550.f), .5f);
-    TestEqual(TEXT("Outside the camp"), Weight(3600.f), 0.f);
-    TestEqual(TEXT("Below the surface"), MorningLight(Eye - FVector(0,0,200), 25.f, Clear, 0.f), 0.f);
-    TestEqual(TEXT("Dawn"), Weight(0.f, 3.f), 0.f);
-    TestEqual(TEXT("Noon"), Weight(0.f, 51.f), 0.f);
-    TestEqual(TEXT("Thick fog"), MorningLight(Eye, 25.f, Clear, .75f), 0.f);
-    const auto& Pier = LakeMap::Pier();
-    const FVector Root(Pier.Root, LakeMap::SurfaceZ + 160.f);
-    const FVector End = Root + FVector(Pier.Dir, 0) * Pier.Length;
-    const FVector Shoreward = Root - FVector(Pier.Dir, 0) * 3400;
-    TestEqual(TEXT("Pier ramp"), PierInfluence(Root), 1.f);
-    TestEqual(TEXT("Pier tip"), PierInfluence(End), 1.f);
-    TestEqual(TEXT("Village beyond approach"), PierInfluence(Shoreward), 0.f);
-    TestEqual(TEXT("No pier influence at camp"), PierInfluence(Eye), 0.f);
-    TestEqual(TEXT("No camp fill on pier"), CampInfluence(Root), 0.f);
-    const FVector Alders(LakeMap::Spots()[2].Location, LakeMap::SurfaceZ + 163.f);
-    TestEqual(TEXT("Alder approach"), AlderInfluence(Alders + FVector(1250,0,0)), 1.f);
-    TestEqual(TEXT("Alder shade stays local"), AlderInfluence(Alders + FVector(3200,0,0)), 0.f);
-    TestEqual(TEXT("No alder shade on pier"), AlderInfluence(Root), 0.f);
-    TestEqual(TEXT("No alder shade at camp"), AlderInfluence(Eye), 0.f);
-    const FVector Outflow(LakeMap::Spots()[3].Location, LakeMap::SurfaceZ + 166.f);
-    TestEqual(TEXT("Outflow approach"), OutflowInfluence(Outflow + FVector(1480,0,0)), 1.f);
-    TestEqual(TEXT("Outflow shade stays local"), OutflowInfluence(Outflow + FVector(3100,0,0)), 0.f);
-    TestEqual(TEXT("No outflow shade at the alders"), OutflowInfluence(Alders), 0.f);
+    const FTwilightSky Dusk = TwilightSky(Light(-4.8f), -4.8f, false);
+    TestTrue(TEXT("Dusk reflects a softer sky"), Dusk.FillLux > 0.f && Dusk.FillLux < Early.FillLux && Dusk.Blush > 0.f);
+    TestTrue(TEXT("Full daylight has no twilight tint"), Unchanged(TwilightSky(Light(30.f), 30.f, false)));
+    TestTrue(TEXT("Dawn lighting off by 08:00"), Unchanged(TwilightSky(Light(22.f), 22.f, true)));
+    TestTrue(TEXT("No artificial fill in dense fog"), Unchanged(TwilightSky(TwilightLight(6.f, Clear, .8f), 6.f, true)));
+    for (int32 I = -170; I < 225; ++I)
+    {
+        const FTwilightLight A = Light(I * .1f), B = Light((I + 1) * .1f);
+        const FTwilightSky DA = TwilightSky(A, I * .1f, true), DB = TwilightSky(B, (I + 1) * .1f, true);
+        const FTwilightSky EA = TwilightSky(A, I * .1f, false), EB = TwilightSky(B, (I + 1) * .1f, false);
+        if (FMath::Abs(EA.FillLux - EB.FillLux) > .035f || FMath::Abs(EA.Blush - EB.Blush) > .04f
+            || FMath::Abs(DA.SkyScale - DB.SkyScale) > .035f || FMath::Abs(DA.FillLux - DB.FillLux) > .035f
+            || FMath::Abs(DA.Blush - DB.Blush) > .04f
+            || FMath::Abs(A.BlueHour - B.BlueHour) > .04f || FMath::Abs(A.LowSun - B.LowSun) > .051f
+            || FMath::Abs(A.Direct - B.Direct) > .051f || FMath::Abs(A.Horizon - B.Horizon) > .04f
+            || FMath::Abs(A.Grazing - B.Grazing) > .051f || FMath::Abs(A.MoonBeam - B.MoonBeam) > .04f
+            || FMath::Abs(A.MorningHaze(true, .2f) - B.MorningHaze(true, .2f)) > .051f)
+        {
+            AddError(FString::Printf(TEXT("Abrupt lighting change near %.1f degrees"), I * .1f));
+            break;
+        }
+    }
+    TestEqual(TEXT("No gold in thick mist"), TwilightLight(5.f, Clear, .8f).LowSun, 0.f);
+    Clear.Cloud = Clear.Rain = 1.f;
+    TestTrue(TEXT("Muted twilight in rain"), Light(-4.8f).BlueHour < .4f);
+    TestEqual(TEXT("No gold in rain"), Light(5.f).LowSun, 0.f);
+    TestTrue(TEXT("No dawn lighting in rain"), Unchanged(TwilightSky(Light(5.f), 5.f, true)));
+    TestEqual(TEXT("No extra fill in rain"), Light(-1.f).ClearTwilight, 0.f);
+    TestEqual(TEXT("No extra haze in rain"), Light(4.f).MorningHaze(true, .1f), 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeDaylightTest, "QuietLake.World.Daylight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeDaylightTest::RunTest(const FString& Parameters)
+{
+    FLakeWeatherState Fair;
+    Fair.Fog = 0.f;
+    const FVector Eye(LakeMap::Spots()[0].Location, LakeMap::SurfaceZ + 165.f);
+    auto Weight = [&](float Elevation) { return LakeDaylight(Elevation, Fair, Fair.Fog).Sky; };
+    TestEqual(TEXT("Night"), Weight(-17.f), 0.f);
+    TestEqual(TEXT("First rays"), Weight(6.f), 0.f);
+    TestEqual(TEXT("Low sun transition"), Weight(14.5f), .5f);
+    TestEqual(TEXT("Morning"), Weight(22.4f), 1.f);
+    TestEqual(TEXT("Solar noon"), Weight(51.f), 1.f);
+    TestEqual(TEXT("Afternoon away from the shore"), AboveWater(Eye + FVector(9000,0,0)) * Weight(38.f), 1.f);
+    TestEqual(TEXT("Below water"), AboveWater(Eye - FVector(0,0,200)) * Weight(51.f), 0.f);
+    TestEqual(TEXT("Dense fog"), LakeDaylight(51.f, Fair, FogThreshold).Sky, 0.f);
+    Fair.Cloud = .55f;
+    TestEqual(TEXT("Scattered clouds blend smoothly"), Weight(51.f), .5f, 1.e-6f);
+    Fair.Cloud = 1.f;
+    TestEqual(TEXT("Overcast"), Weight(51.f), 0.f);
+    Fair.Cloud = .1f;
+    Fair.Rain = DrizzleThreshold;
+    TestEqual(TEXT("Rain"), Weight(51.f), 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLakeSharedLightTest, "QuietLake.World.SharedLighting",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLakeSharedLightTest::RunTest(const FString& Parameters)
+{
+    FLakeWeatherState Clear;
+    Clear.Cloud = .18f;
+    Clear.Fog = Clear.Rain = 0.f;
+    auto At = [&](float Elevation) { return LakeDaylight(Elevation, Clear, Clear.Fog); };
+    const FLakeDaylight Morning = At(22.f);
+    TestEqual(TEXT("Full morning skylight"), Morning.Sky, 1.f);
+    TestTrue(TEXT("Noon admits more direct light"), At(51.f).Softness < Morning.Softness);
+    TestTrue(TEXT("Soft morning transition"), At(6.f).ExposureCut > Morning.ExposureCut
+        && At(51.f).ExposureCut < Morning.ExposureCut);
+    TestEqual(TEXT("Night leaves exposure alone"), At(-8.f).ExposureCut, 0.f);
+    for (int32 I = -170; I < 510; ++I)
+    {
+        const FLakeDaylight A = At(I * .1f), B = At((I + 1) * .1f);
+        if (FMath::Abs(B.ExposureCut - A.ExposureCut) > .06f || FMath::Abs(B.Softness - A.Softness) > .04f
+            || (I >= 20 && B.ExposureCut > A.ExposureCut + KINDA_SMALL_NUMBER))
+        {
+            AddError(FString::Printf(TEXT("Abrupt or reversed daylight transition near %.1f"), I * .1f));
+            break;
+        }
+    }
+    for (const auto& Site : LakeMap::Spots())
+    {
+        const FVector Eye(Site.Location, LakeMap::SurfaceZ + 165.f);
+        TestEqual(TEXT("Same exposure from bank and open water"), AboveWater(Eye) * Morning.ExposureCut,
+            AboveWater(Eye - FVector(Site.Outward, 0) * 4500) * Morning.ExposureCut);
+    }
+    TestEqual(TEXT("No above-water grade during a dive"), AboveWater(FVector(0,0,LakeMap::SurfaceZ - 1)), 0.f);
+    Clear.Fog = FogThreshold;
+    TestEqual(TEXT("Dense fog"), At(22.f).Softness, 0.f);
+    Clear.Fog = 0.f;
     Clear.Rain = DrizzleThreshold;
-    TestEqual(TEXT("Drizzle"), Weight(0.f), 0.f);
+    TestEqual(TEXT("Drizzle"), At(22.f).ExposureCut, 0.f);
     return true;
 }
 #endif
@@ -956,42 +1075,23 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         Lightning->SetVisibility(false);
         Lightning->RegisterComponent();
 
-        // Broad diffuse bounce through the alder and the reeds. No specular dots
-        // on the lake, shadow maps, fog cones or contributions to the GI cache.
-        const auto& Site = LakeMap::Spots()[0];
-        auto AtCamp = [&Site](FVector P)
-        {
-            const FVector2D Side(-Site.Outward.Y, Site.Outward.X);
-            const FVector2D XY = Site.Location + Site.Outward * P.X + Side * P.Y;
-            return FVector(XY, LakeMap::SurfaceZ + P.Z);
-        };
-        auto Fill = [this, &AtCamp](FVector LocalSource, FVector LocalTarget, float Angle, FLinearColor Tint)
-        {
-            auto* Light = NewObject<USpotLightComponent>(this);
-            Light->SetupAttachment(RootComponent);
-            const FVector FromPoint = AtCamp(LocalSource);
-            const FVector Aim = AtCamp(LocalTarget) - FromPoint;
-            Light->SetWorldLocationAndRotation(FromPoint, Aim.Rotation());
-            Light->SetMobility(EComponentMobility::Movable);
-            Light->SetIntensityUnits(ELightUnits::Candelas);
-            // Soften the falloff just past the lit surface so the far wall stays dark.
-            Light->SetAttenuationRadius(Aim.Size() * 1.31f);
-            Light->SetOuterConeAngle(Angle);
-            Light->SetInnerConeAngle(5.f);
-            Light->SetLightColor(Tint);
-            Light->SetSpecularScale(0.f);
-            Light->SetIndirectLightingIntensity(0.f);
-            Light->SetVolumetricScatteringIntensity(0.f);
-            Light->SetAffectTranslucentLighting(false);
-            Light->SetCastShadows(false);
-            Light->SetIntensity(0.f);
-            Light->SetVisibility(false);
-            Light->RegisterComponent();
-            return Light;
-        };
-        CanvasFill = Fill({487, -410, 287}, {609, -264, 116}, 32.f, FLinearColor(1.f, .34f, .065f));
-        ReedFill = Fill({-364, -395, 469}, {33, -394, 42}, 48.f, FLinearColor(1.f, .69f, .22f));
-        TrailFill = Fill({345, -257, 545}, {423, 58, 47}, 28.f, FLinearColor(1.f, .91f, .66f));
+        // Broad diffuse light from the open sky. Keep it out of the atmosphere,
+        // fog and water highlights so the reflected sky can stay subdued.
+        DiffuseSky = NewObject<UDirectionalLightComponent>(this);
+        DiffuseSky->SetupAttachment(RootComponent);
+        DiffuseSky->SetMobility(EComponentMobility::Movable);
+        DiffuseSky->SetWorldRotation(FRotator(-66, 149, 0));
+        DiffuseSky->SetAtmosphereSunLight(false);
+        DiffuseSky->SetForwardShadingPriority(-1);
+        DiffuseSky->SetLightColor(FLinearColor(.56f, .69f, 1.f));
+        DiffuseSky->SetSpecularScale(0.f);
+        DiffuseSky->SetIndirectLightingIntensity(0.f);
+        DiffuseSky->SetVolumetricScatteringIntensity(0.f);
+        DiffuseSky->SetAffectTranslucentLighting(false);
+        DiffuseSky->SetCastShadows(false);
+        DiffuseSky->SetIntensity(0.f);
+        DiffuseSky->SetVisibility(false);
+        DiffuseSky->RegisterComponent();
 
         for (const TCHAR* Name : { TEXT("A_ThunderNear"), TEXT("A_ThunderMid"), TEXT("A_ThunderFar") })
             ThunderSounds.Add(LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name)));
@@ -1147,29 +1247,26 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     const FVector ToSun = SunDirection(&Elevation);
     const float Day = S(-6.0f, 4.0f, Elevation);
     const float Night = 1 - S(-12.0f, -2.0f, Elevation);
-    // On the eastern ascent the moon fades before the sun clears the horizon.
-    // Bridge that gap with diffuse blue skylight through the second atmosphere
-    // light. Its disk, direct lighting and reflection still follow the real night.
     const bool bMorning = ToSun.X > 0.f;
-    const float Dawn = bMorning ? S(-9.f, -1.5f, Elevation) * (1.f - S(0.f, 6.f, Elevation)) : 0.f;
-    const float SkyFill = Night + Dawn;
+    const FTwilightLight Light = TwilightLight(Elevation, W, FogNow);
+    // Borrow the second atmosphere light for diffuse twilight. Never amplify the
+    // moon's disk or its direct beam as the blue sky becomes visible.
+    const float SkyFill = Night + Light.Horizon;
+    const FTwilightSky HorizonSky = TwilightSky(Light, Elevation, bMorning);
     const float Overcast = FMath::Max(W.Cloud, W.Rain);
     const float DirectVisibility = (1 - S(0.35f, 0.95f, Overcast)) * (1 - S(0.2f, 0.85f, FogNow));
     FVector Camera = FVector::ZeroVector;
     if (APlayerController* PC = World->GetFirstPlayerController())
         if (PC->PlayerCameraManager) Camera = PC->PlayerCameraManager->GetCameraLocation();
-    const float Morning = bMorning ? MorningLight(Camera, Elevation, W, FogNow) : 0.f;
-    const float Camp = Morning * CampInfluence(Camera);
-    const float Alders = Morning * AlderInfluence(Camera);
-    const float Outflow = Morning * OutflowInfluence(Camera);
-    const float Shores = Morning > 0.f ? Morning * ShoreInfluence(Camera) : 0.f;
-    const float SoftLight = FMath::Max3(Camp, .62f * Morning * PierInfluence(Camera), FMath::Max3(Alders, Outflow, Shores));
+    const FLakeDaylight Sunlight = LakeDaylight(Elevation, W, FogNow);
+    const float FairSky = Sunlight.Sky;
+    const float SoftLight = Sunlight.Softness;
     if (NightSkyMaterial && NightSky)
     {
         const FVector ToMoon = FVector(-ToSun.X, -ToSun.Y, FMath::Max(0.3f, -ToSun.Z * 0.8f + 0.2f)).GetSafeNormal();
         NightSkyMaterial->SetVectorParameterValue(TEXT("MoonDirection"), FLinearColor(ToMoon.X, ToMoon.Y, ToMoon.Z));
         NightSkyMaterial->SetScalarParameterValue(TEXT("Visibility"), Night * DirectVisibility);
-        NightSkyMaterial->SetScalarParameterValue(TEXT("NightAmbient"), Night * FMath::Lerp(1.0f, 0.58f, Overcast));
+        NightSkyMaterial->SetScalarParameterValue(TEXT("NightAmbient"), Night * FMath::Lerp(.52f, .36f, Overcast));
         NightSky->SetVisibility(Night > 0.001f);
         NightSky->SetWorldLocation(Camera);
     }
@@ -1183,7 +1280,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         Last = Now;
         return true;
     };
-    // Two directional lights (the sun and the moon): the engine wants exactly one of them as the
+    // Of the sun and moon, the engine wants exactly one as the
     // forward shading light for translucency, the water and the volumetric fog, or it warns that
     // they compete. Whoever lights the scene wins — the sun by day, the moon at night.
     const int32 SunMain = Day > 0.35f ? 1 : 0;
@@ -1192,18 +1289,6 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         ForwardMain = SunMain;
         if (Sun) Sun->SetForwardShadingPriority(SunMain);
         if (Moon) Moon->SetForwardShadingPriority(1 - SunMain);
-    }
-    // Do not leave a partial grade in the thresholded light caches after leaving the bank.
-    if (Camp == 0.f && LastCampFill > 0.f)
-        LastDirectVisibility = LastSunAngle = LastSunTemp = LastSky = -1.f;
-    if (Changed(LastCampFill, Camp, .01f))
-    {
-        CanvasFill->SetVisibility(Camp > 0.f);
-        CanvasFill->SetIntensity(19.f * Camp);
-        ReedFill->SetVisibility(Camp > 0.f);
-        ReedFill->SetIntensity(105.f * Camp);
-        TrailFill->SetVisibility(Camp > 0.f);
-        TrailFill->SetIntensity(82.f * Camp);
     }
     // Sun: rises in the north-east, low and warm at the ends of the day, softened by cloud.
     if (FVector::DotProduct(ToSun, LastSunDir) < FMath::Cos(FMath::DegreesToRadians(0.15f)))
@@ -1216,10 +1301,10 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     }
     // 6.5 lux: the sky is lit up to match in LakeEnvironment (SkyLuminanceFactor), so only the direct light is softer.
     const float Solar = 6.5f * S(-3.0f, 6.0f, Elevation) * FMath::Lerp(1.0f, 0.12f, Overcast * Overcast);
-    if (Changed(LastSun, Solar * (1.f - .45f * Dawn), .05f - .04f * Dawn)) Sun->SetIntensity(LastSun);
+    if (Changed(LastSun, Solar * (1.f - .48f * Light.Horizon), .05f - .04f * Light.Horizon)) Sun->SetIntensity(LastSun);
     // High clouds catch first light before a low sun can glint on the lake.
     // Reduce the direct key separately from the light scattered by the sky.
-    const float SunDirect = DirectVisibility * (bMorning ? S(0.f, 2.5f, Elevation) : 1.f) * (1.f - .33f * SoftLight);
+    const float SunDirect = DirectVisibility * Light.Direct * (1.f - .33f * SoftLight) * (1.f - .32f * Light.LowSun);
     if (Changed(LastDirectVisibility, SunDirect, 0.003f))
     {
         Sun->SetDiffuseScale(SunDirect);
@@ -1230,12 +1315,16 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     // The atmosphere already reddens a low sun (the light crosses more air); the colour
     // temperature only adds a little warmth on top, or a misty dawn turns blood red.
     const float Kelvin = FMath::Lerp(4800.0f, 5800.0f, S(0.0f, 20.0f, Elevation));
-    if (Changed(LastSunTemp, FMath::Lerp(Kelvin, 6300.f, Dawn) - 500.f * SoftLight, 25.0f)) Sun->SetTemperature(LastSunTemp);
+    const float Warmth = bMorning ? 260.f : 260.f + 510.f * Light.LowSun;
+    const float SunTemperature = FMath::Lerp(Kelvin, 6650.f, Light.Horizon) - Warmth * SoftLight;
+    if (Changed(LastSunTemp, FMath::Lerp(SunTemperature, 6400.f, Light.Grazing), 25.f)) Sun->SetTemperature(LastSunTemp);
     if (Changed(LastSunAngle, FMath::Lerp(0.8f + 1.9f * SoftLight, 6.0f, Overcast), 0.1f)) Sun->SetLightSourceAngle(LastSunAngle);
-    const float MoonDirect = SkyFill > 0.f ? DirectVisibility * Night / SkyFill : 0.f;
+    // Fade lunar shadows as the sky brightens, preserving diffuse moonlight.
+    const float MoonDirect = SkyFill > 0.f ? DirectVisibility * Night * Light.MoonBeam / SkyFill : 0.f;
     if (Changed(LastMoonDirect, MoonDirect, .003f))
     {
-        Moon->SetDiffuseScale(MoonDirect);
+        // Keep the silver path on the lake without washing out the bank facing the moon.
+        Moon->SetDiffuseScale(.84f * MoonDirect);
         Moon->SetSpecularScale(MoonDirect);
     }
     if (Changed(LastMoon, 0.4f * SkyFill * FMath::Lerp(1.0f, 0.15f, Overcast), 0.001f))
@@ -1244,9 +1333,26 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         Moon->SetVisibility(LastMoon > 0);
         if (CloudMaterial && bOwnClouds) CloudMaterial->SetScalarParameterValue(TEXT("NightGlow"), LastMoon * 0.12f);
     }
+    // Diffuse moonlight keeps shaded banks visible without boosting the lunar path.
+    const float ClearSky = ClearLight(W, FogNow);
+    const float MoonScatter = .007f * Light.MoonBeam * ClearSky;
+    if (Changed(LastDiffuseSky, HorizonSky.FillLux + MoonScatter, .0003f))
+    {
+        DiffuseSky->SetIntensity(LastDiffuseSky);
+        DiffuseSky->SetVisibility(LastDiffuseSky > 0.f);
+    }
     // Let the captured night sky fill shadows. Heavy clouds and rain reduce that fill.
-    if (SkyLight && Changed(LastSky, FMath::Lerp(0.22f, 1.0f + .23f * SoftLight, Day) * FMath::Lerp(1.0f, 0.8f, W.Cloud * W.Cloud) * FMath::Lerp(1.0f, 0.6f, W.Rain), 0.01f))
-        SkyLight->SetIntensity(LastSky);
+    const float SkyIntensity = FMath::Lerp(.87f, 1.f + .12f * FairSky, Day) + 1.65f * Light.BlueHour + .26f * Light.LowSun
+        + (bMorning ? .95f : .35f) * Light.ClearTwilight + .78f * Light.Grazing;
+    const float CloudDimming = FMath::Lerp(1.f, .8f, W.Cloud * W.Cloud) * FMath::Lerp(1.f, .6f, W.Rain);
+    if (SkyLight)
+    {
+        if (Changed(LastSky, SkyIntensity * CloudDimming * HorizonSky.SkyScale, .01f)) SkyLight->SetIntensity(LastSky);
+        // The capture includes the warm horizon. Restore cool overhead light on the bank.
+        const FLinearColor Zenith = FMath::Lerp(FLinearColor::White, FLinearColor(.88f, .95f, 1.f), FairSky);
+        const FLinearColor SkyTint = FMath::Lerp(Zenith, FLinearColor(.62f, .78f, 1.f), Light.Grazing);
+        SkyLight->SetLightColor(FMath::Lerp(SkyTint, FLinearColor(1.f, .76f, .80f), HorizonSky.Blush));
+    }
     if (Atmosphere)
     {
         // Keep clear air nearly free of aerosol haze while clouds and rain retain their softer light.
@@ -1254,24 +1360,52 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         const float Mie = FMath::Lerp(0.0006f, 0.004f + 0.003f * FogNow + 0.02f * W.Rain + 0.006f * W.Cloud, Aerosols);
         if (Changed(LastMie, Mie, 0.0002f)) Atmosphere->SetMieScatteringScale(LastMie);
         const float Rayleigh = FMath::Lerp(0.0331f, 0.012f, Overcast * 0.85f);
-        if (Changed(LastRayleigh, Rayleigh * (1.f - .22f * Dawn), 0.0003f)) Atmosphere->SetRayleighScatteringScale(LastRayleigh);
+        if (Changed(LastRayleigh, Rayleigh * (1.f - .22f * Light.Horizon), 0.0003f)) Atmosphere->SetRayleighScatteringScale(LastRayleigh);
     }
     if (Post)
     {
         if (ExposureVolume)
         {
             FPostProcessSettings& PP = ExposureVolume->Settings;
+            // Only the camera grade yields to the underwater volume. The light
+            // falling on the world is the same from both sides of the surface.
+            const float Surface = AboveWater(Camera);
+            const float Shade = FairSky * Surface;
+            const float Golden = Light.LowSun * Surface;
+            const float Blue = Light.BlueHour * Surface;
+            const float MoonShade = Night * Surface * (1.f - .7f * W.Rain);
             // Keep the night subdued while retaining shoreline detail, including when looking away from the moon.
             PP.AutoExposureMethod = AEM_Histogram;
-            PP.AutoExposureBias = FMath::Lerp(-2.2f, 0.0f, Day) - .81f * SoftLight - FMath::Max3(.58f * Alders, .49f * Outflow, .51f * Shores);
+            PP.AutoExposureBias = FMath::Lerp(-2.2f, 0.f, Day) - Sunlight.ExposureCut * Surface + Blue * (2.07f - 1.63f * Day);
             PP.AutoExposureSpeedUp = FMath::Lerp(8.0f, 2.0f, Day);
             PP.AutoExposureSpeedDown = FMath::Lerp(8.0f, 1.5f, Day);
-            // Retain timber and foliage detail in shaded areas as the sunlit meadow darkens.
-            PP.ColorGammaShadows = FMath::Lerp(FVector4(1.05, 1.09, 1.15, 1), FVector4(1, 1, 1, 1 + .172f * SoftLight), Day);
-            PP.bOverride_ColorOffsetShadows = SoftLight > 0.f;
-            PP.ColorOffsetShadows = FVector4(.0048, .004, .003, 0) * SoftLight;
-            PP.bOverride_ColorSaturationMidtones = SoftLight > 0.f;
-            PP.ColorSaturationMidtones = FVector4(1, 1, 1, 1 - .10f * SoftLight);
+            // Adapt to the luminance range within each view. The same response
+            // works looking into the canopy and looking back towards open water.
+            const float Adapt = ClearSky * Surface;
+            PP.bOverride_LocalExposureShadowContrastScale = Adapt > 0.f;
+            PP.bOverride_LocalExposureHighlightContrastScale = Adapt > 0.f;
+            PP.LocalExposureShadowContrastScale = 1.f - Adapt * FMath::Lerp(.19f, .11f, Day);
+            PP.LocalExposureHighlightContrastScale = 1.f - Adapt * (.08f + .06f * Day);
+            // The dark bank needs more separation than the highlights in the sky
+            // or a lit window. Taper the shadow grade away at the waterline.
+            const float Land = FMath::Max(Shade, .87f * Golden);
+            const float OpenShade = Light.ClearTwilight * Surface;
+            const float FirstRays = Light.Grazing * Surface;
+            const float Cool = FMath::Max(.68f * MoonShade, Blue);
+            const float DawnShade = Light.DawnWeight(bMorning) * Surface;
+            // Lift shaded surfaces with gamma and keep deep occlusion dark.
+            PP.ColorGammaShadows = FMath::Lerp(FVector4(1.05, 1.09, 1.15, 1), FVector4(1, 1, 1, 1 + .26f * Land), Day)
+                + FVector4(.18, .14, .15, .12) * Cool
+                + FVector4(.105, .055, .012, 0) * OpenShade
+                + FVector4(.065, .105, .13, 0) * FirstRays
+                + FVector4(.015, .019, .047, 0) * DawnShade;
+            PP.bOverride_ColorOffsetShadows = Land + Cool > 0.f;
+            PP.ColorOffsetShadows = FVector4(.005, .006, .0045, 0) * Land + FVector4(.016, .019, .021, 0) * (Cool - (bMorning ? .82f : .68f) * OpenShade)
+                + FVector4(.002, .003, .006, 0) * FirstRays;
+            PP.bOverride_ColorSaturationShadows = OpenShade + FirstRays > 0.f;
+            PP.ColorSaturationShadows = FVector4(1, 1, 1, 1 - .21f * FirstRays - .18f * OpenShade - .16f * DawnShade);
+            PP.bOverride_ColorSaturationMidtones = Shade + Cool + DawnShade > 0.f;
+            PP.ColorSaturationMidtones = FVector4(1, 1, 1, 1 - .025f * Shade - .32f * Cool - .14f * DawnShade);
         }
 #if !UE_BUILD_SHIPPING
         // -ExposureProbe: free adaptation and the HDR debug view, to read what the eye would choose.
@@ -1306,13 +1440,15 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
     }
     if (Fog)
     {
-        const float Density = FogVisibility * (0.01f + 0.032f * FogNow + 0.02f * W.Rain);
+        // Keep the clear-morning layer thin so the treeline still reflects in the water.
+        const float MorningAir = Light.MorningHaze(bMorning, W.Wind);
+        const float Density = FogVisibility * (0.01f + 0.032f * FogNow + 0.02f * W.Rain) + .013f * MorningAir;
         if (Changed(LastFog, Density, 0.00015f)) Fog->SetFogDensity(LastFog);
         const float Extinction = 0.5f + 0.8f * FogNow + 0.4f * W.Rain;
         if (Changed(LastFogExtinction, Extinction, 0.005f)) Fog->SetVolumetricFogExtinctionScale(LastFogExtinction);
 
         const float LowFog = LakeMist.Num() ? FMath::Lerp(W.Fog, FogNow, 0.35f) : FogNow;
-        const float WaterDensity = FogVisibility * (0.02f + 0.26f * LowFog);
+        const float WaterDensity = FogVisibility * (0.02f + 0.26f * LowFog) + .004f * MorningAir;
         if (Changed(LastWaterFog, WaterDensity, 0.0008f))
         {
             FExponentialHeightFogData Water = Fog->SecondFogData;
@@ -1321,8 +1457,8 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             Water.FogHeightOffset = -100.0f;
             Fog->SetSecondFogData(Water);
         }
-        // Only existing fog scatters the blue night light.
-        if (Changed(LastFogGlow, FogVisibility * (1.0f - Day), 0.005f))
+        // As the exposure falls, let more cool light scatter through the morning layer.
+        if (Changed(LastFogGlow, FogVisibility * (1.0f - Day) + (.85f + 6.f * S(1.f, 6.f, Elevation)) * MorningAir, 0.005f))
             Fog->SetVolumetricFogEmissive(FLinearColor(0.005f, 0.008f, 0.013f) * LastFogGlow);
     }
     // A misty dawn is milky white, not orange: a low sun lights the fog only weakly (its light is
@@ -1334,17 +1470,24 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
         Sun->SetVolumetricScatteringIntensity(FMath::Lerp(0.3f, 1.0f, S(2.0f, 20.0f, Elevation)));
         if (SkyLight) SkyLight->SetVolumetricScatteringIntensity(1.0f + 0.6f * Twilight);
     }
-    // The haze colour and the lift of the sky (LakeEnvironment dims the sun and raises the sky to
-    // match) are daytime light: the haze's own glow fades out at night, the night sky is not raised.
-    if (Changed(LastDayTint, Day, 0.01f))
+    if (Fog && Changed(LastDayTint, Day, .01f))
+        Fog->SetFogInscatteringColor(FLinearColor(.42f, .47f, .55f) * FMath::Lerp(.015f, 1.f, Day * Day));
+    // Ease off the sky boost in clear sunlight. The lake reflects this sky directly,
+    // whereas diffuse sky fill above can keep the grass and timber legible in shade.
+    const float SkyBalance = FMath::Max(FairSky, 1.15f * Light.LowSun);
+    if (Changed(LastFairSky, SkyBalance, .02f))
     {
-        if (Fog) Fog->SetFogInscatteringColor(FLinearColor(0.42f, 0.47f, 0.55f) * FMath::Lerp(0.015f, 1.0f, Day * Day));
-        if (Atmosphere)
-        {
-            const float Lift = FMath::Lerp(0.015f, 10.0f / 6.5f, Day);
-            Atmosphere->SetSkyLuminanceFactor(FLinearColor(Lift, Lift, Lift));
-        }
+        // A passing fair-weather cloud can almost blank out the clearing while
+        // its reflection is still white. Balance the two sides of that contrast.
+        const float Scatter = 1.f - .52f * SkyBalance;
+        Sun->CloudScatteredLuminanceScale = FLinearColor(Scatter, Scatter, Scatter);
+        Sun->CloudShadowOnSurfaceStrength = 1.f - .36f * SkyBalance;
+        Sun->MarkRenderStateDirty();
     }
+    const float BaseLift = FMath::Lerp(.043f, 10.f / 6.5f, Day);
+    const float Lift = BaseLift * (1.f - .33f * SkyBalance) + 1.08f * Light.BlueHour;
+    if (Atmosphere && Changed(LastSkyLift, Lift, .01f))
+        Atmosphere->SetSkyLuminanceFactor(FLinearColor(Lift, Lift, Lift));
     if (CloudMaterial && bOwnClouds)
     {
         // Which clouds a weather brings: fair-weather cumulus in a clear to cloudy sky, growing by
@@ -1457,7 +1600,7 @@ void ALakeWeather::ApplyToWorld(float DeltaSeconds)
             MPC->SetScalarParameterValue(TEXT("Wetness"), Wetness);
             MPC->SetScalarParameterValue(TEXT("Daylight"), FMath::Max(Day, 0.05f));
             // Direct sunshine: light patterns (caustics) on the bed only show in sun, not under cloud or in fog.
-            MPC->SetScalarParameterValue(TEXT("Sunshine"), Day * (1 - S(0.35f, 0.9f, W.Cloud)) * (1 - S(0.3f, 0.8f, EffectiveFog())) * (1 - W.Rain));
+            MPC->SetScalarParameterValue(TEXT("Sunshine"), Day * Light.Direct * (1 - S(0.35f, 0.9f, W.Cloud)) * (1 - S(0.3f, 0.8f, EffectiveFog())) * (1 - W.Rain));
         }
 
     // The grid snaps by whole tiles. M_Rain seeds drops in world space so

@@ -8,12 +8,15 @@ LABEL = 'Refracted lake sunlight'
 # approximates the finite-width line where neighbouring refracted rays converge.
 FOCUS = """
 float depth = -25.0 - P.z;
+// The surface shader handles the return path. Account for light lost on the
+// way down to the silt, retaining diffuse light even in the deep basin.
+float bedLight = lerp(0.12, 1.0, exp2(-max(depth, 0.0) / 38.0));
 float strength = saturate(Sun) * smoothstep(0.02, 0.24, ToSun.z)
                * smoothstep(2.0, 22.0, depth) * (1.0 - smoothstep(90.0, 275.0, depth));
 float3 ray = refract(-ToSun, float3(0, 0, 1), 1.0 / 1.333);
 float2 surfaceXY = P.xy - ray.xy * depth / max(0.1, -ray.z);
 float footprint = max(length(ddx(surfaceXY)), length(ddy(surfaceXY)));
-if (strength <= 0.0 || footprint >= 10.0) return 1.0;
+if (strength <= 0.0 || footprint >= 10.0) return bedLight;
 
 // Four crossing surface waves with different wavelengths. Long undulations bend
 // the short crests; changing wind shifts their amplitude continuously.
@@ -29,7 +32,7 @@ float area = (1.0 - dot(bend, dx * dx)) * (1.0 - dot(bend, dy * dy)) - crossSlop
 float width = 0.18 + 0.065 * footprint;
 float ribbon = exp2(-area * area / (width * width));
 float filtered = (1.0 - smoothstep(1.5, 10.0, footprint)) * 0.18 / width;
-return 1.0 + strength * filtered * (1.85 * ribbon - 0.16);
+return bedLight * (1.0 + strength * filtered * (1.85 * ribbon - 0.16));
 """
 
 

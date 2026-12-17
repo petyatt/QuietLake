@@ -143,9 +143,12 @@ private:
     /** Which directional light is the forward shading one: 1 the sun, 0 the moon (-1: not set yet). */
     int32 ForwardMain = -1;
     float LastSun = -1, LastSunTemp = -1, LastSunAngle = -1, LastMoon = -1, LastSky = -1, LastMie = -1, LastRayleigh = -1, LastFog = -1, LastCloud = -1, LastSunInFog = -1, LastDayTint = -1;
+    float LastSkyLift = -1.f, LastFairSky = -1.f;
     float Wetness = 0;
     UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Sun;
     UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Moon;
+    UPROPERTY() TObjectPtr<class UDirectionalLightComponent> DiffuseSky;
+    float LastDiffuseSky = -1.f;
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> NightSky;
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> NightSkyMaterial;
     UPROPERTY() TObjectPtr<class USkyAtmosphereComponent> Atmosphere;
@@ -163,11 +166,6 @@ private:
     int32 LastSyncLog = -1;                  // QUIET_LAKE_CLOUD_SYNC: last logged half minute
     float LastDirectVisibility = -1;
     float LastMoonDirect = -1;
-    // Soft sunlight scattered through the trees at the camp, active on clear mornings only.
-    UPROPERTY() TObjectPtr<class USpotLightComponent> CanvasFill;
-    UPROPERTY() TObjectPtr<class USpotLightComponent> ReedFill;
-    UPROPERTY() TObjectPtr<class USpotLightComponent> TrailFill;
-    float LastCampFill = -1.f;
     // Lightning: a directional light that only shows during a flash (the clouds are lit by
     // atmosphere lights only), and the thunder each strike sends after it.
     UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Lightning;

@@ -1033,6 +1033,7 @@ void ALakeEnvironment::BeginPlay()
         {
             return SceneView.Equals(V.Name, ESearchCase::IgnoreCase);
         });
+        const bool bSurvey = SceneView == TEXT("ShoreLight") && GetNetMode() == NM_Standalone;
         const bool bWaterView = SceneView == TEXT("WaterClose") || SceneView == TEXT("WaterLine") || SceneView == TEXT("WaterFine") || SceneView == TEXT("WaterCamp");
         if (bWaterView)
         {
@@ -1208,11 +1209,11 @@ void ALakeEnvironment::BeginPlay()
             Eye = FVector(Bank.Location - Bank.Outward * 2600, LakeMap::SurfaceZ + 180);
             View = (FVector(Tree.Location, Ground(Tree.Location) + 450) - Eye).Rotation();
         }
-        else if (SceneView == TEXT("CampBank") || SceneView == TEXT("CampWalk") || SceneView == TEXT("CampCast"))
+        else if (SceneView == TEXT("CampBank") || SceneView == TEXT("CampWalk") || SceneView == TEXT("CampCast") || SceneView == TEXT("Twilight") || bSurvey)
         {
             const auto& Site = LakeMap::Spots()[0];
             const auto At = [&](double X, double Y) { return Site.Location + Site.Outward * X - Side * Y; };
-            if (SceneView == TEXT("CampBank"))
+            if (SceneView == TEXT("CampBank") || SceneView == TEXT("Twilight") || bSurvey)
             {
                 Eye = FVector(At(-875, 229), LakeMap::SurfaceZ + 300);
                 View = FRotator(-11, YawOf(Site.Outward) - 12, 0);
@@ -1404,48 +1405,177 @@ void ALakeEnvironment::BeginPlay()
             ShoreFirst = FMath::Clamp(ShoreFirst, 5, 4 + int32(UE_ARRAY_COUNT(Album)));
             ShotGap = FMath::Max(ShotGap, 1.f);
         }
-        // Let the Gerstner spectrum settle after switching from the startup weather.
-        const float FirstShot = bWaterView ? 18.f : 8.f;
+        // -ScenePreview=Twilight: repeatable cuts for the light album. Never change a live session.
+        const bool bTwilight = SceneView == TEXT("Twilight") && GetNetMode() == NM_Standalone;
+        enum class EView { Bank, Dawn, Moon, Street, Water, Sunset, North, MoonPath };
+        struct FLightPose { float Hour; EView Camera = EView::Bank; float Wind = .51f, Cloud = .18f, Rain = 0; };
+        static constexpr FLightPose Poses[] = {
+            {1}, {4}, {5}, {6}, {19}, {20.5f}, {21.5f}, {23},
+            {5, EView::Dawn}, {1, EView::Moon, .18f, .06f}, {23, EView::Street}, {23.75f, EView::Water},
+            {5.5f, EView::Bank, .06f}, {22, EView::Bank, .6f, 1, .68f}, {13}, {20.5f, EView::Sunset}, {1, EView::North, .16f, .06f}, {1, EView::MoonPath, .16f, .06f}
+        };
+        if (bTwilight)
+        {
+            ShotCount = UE_ARRAY_COUNT(Poses);
+            // With big jumps in time the GI history can outlive the exposure change.
+            ShotGap = FMath::Max(ShotGap, 24.f);
+        }
+        // -ScenePreview=ShoreLight [-SceneHour=8] repeats the same sky over all album banks.
+        static constexpr float Hours[] = {1, 4, 5, 6, 8, 10, 13, 16, 19, 20.5f, 21.5f, 23};
+        constexpr int32 Banks = 4 + UE_ARRAY_COUNT(Album);
+        float SingleHour = 0.f;
+        const bool bSingleHour = bSurvey && FParse::Value(FCommandLine::Get(), TEXT("SceneHour="), SingleHour);
+        if (bSurvey)
+        {
+            ShotCount = Banks * (bSingleHour ? 1 : int32(UE_ARRAY_COUNT(Hours)));
+            ShotGap = FMath::Max(ShotGap, 8.f);
+        }
+        // Allow the sky and GI to settle longer on the first cut of each hour.
+        const float Warmup = bSurvey ? FMath::Max(0.f, 24.f - ShotGap) : 0.f;
+        const float FirstShot = (bTwilight || bSurvey) ? ShotGap : bWaterView ? 18.f : 8.f;
+        auto TimeOfShot = [FirstShot, ShotGap, Warmup](int32 Shot)
+        {
+            return FirstShot + Shot * ShotGap + (1 + Shot / Banks) * Warmup;
+        };
         for (int32 Shot = 0; Shot < ShotCount; ++Shot)
         {
             const FString File = bFrames ? FString::Printf(TEXT("WaveFrames/%s_%03d.png"), *Base, Shot)
                 : ShotCount > 1 ? FString::Printf(TEXT("%s_s%d.png"), *Base, Shot + 1) : Base + TEXT(".png");
-            if (bAlbum)
+            if (bTwilight)
             {
-                FTimerHandle MoveCamera;
-                GetWorldTimerManager().SetTimer(MoveCamera, [this, ShoreFirst, Shot]
+                FTimerHandle Cut;
+                const float Settle = ShotGap - .5f;
+                GetWorldTimerManager().SetTimer(Cut, [this, Eye, View, Shot, Settle]
                 {
                     APlayerController* PC = GetWorld()->GetFirstPlayerController();
                     ACameraActor* Cam = PC ? Cast<ACameraActor>(PC->GetViewTarget()) : nullptr;
-                    const int32 Index = ShoreFirst - 1 + Shot / 4;
-                    if (!Cam || Index >= 4 + int32(UE_ARRAY_COUNT(Album)) || !LakeMap::Spots().IsValidIndex(Index)) return;
-                    const FAlbumPose& P = Album[Index - 4];
+                    ALakeWeather* Weather = ALakeWeather::Get(GetWorld());
+                    if (!Cam || !Weather) return;
+                    const FLightPose& Pose = Poses[Shot];
+                    FLakeWeatherState State;
+                    State.Wind = Pose.Wind; State.WindYaw = 40; State.Cloud = Pose.Cloud; State.Fog = 0; State.Rain = Pose.Rain;
+                    Weather->SetWeatherNow(State);
+                    Weather->SetHours(Pose.Hour - Settle * 24.f / (60.f * ALakeWeather::DayMinutes));
+                    FVector Position = Eye;
+                    FRotator Rotation = View;
+                    if (Pose.Camera == EView::Street)
+                    {
+                        Position = FVector(11290, 7480, LakeMap::Ground(11290, 7480) + 165);
+                        Rotation = FRotator(2, 94, 0);
+                    }
+                    else if (Pose.Camera != EView::Bank)
+                    {
+                        const auto& Deck = LakeMap::Pier();
+                        Position = FVector(Deck.Root + Deck.Dir * (Deck.Length - 62), LakeMap::SurfaceZ + 242);
+                        const FVector SunDir = Weather->SunDirection();
+                        Rotation = FRotator(6, SunDir.Rotation().Yaw, 0);
+                        const bool bNorth = Pose.Camera == EView::North || Pose.Camera == EView::MoonPath;
+                        if (Pose.Camera == EView::Moon || bNorth)
+                            Rotation = FRotator(Pose.Camera == EView::MoonPath ? 0 : 10, SunDir.Rotation().Yaw + 180, 0);
+                        if (bNorth)
+                        {
+                            const auto& Bank = LakeMap::Spots()[8];
+                            Position = FVector(Bank.Location - Bank.Outward * 150, LakeMap::SurfaceZ + 178);
+                        }
+                        if (Pose.Camera == EView::Water) Rotation = FRotator(-32, YawOf(Deck.Dir) + 28, 0);
+                    }
+                    Cam->SetActorLocationAndRotation(Position, Rotation);
+                    const float Fov = Pose.Camera == EView::Bank ? 70 : Pose.Camera == EView::MoonPath ? 96 : 86;
+                    Cam->GetCameraComponent()->SetFieldOfView(Fov);
+                    if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+                    // Use the actual player interaction and turn it off again after the two fire shots.
+                    if (APawn* Fisher = PC->GetPawn(); Fisher && (Shot == 6 || Shot == 8))
+                        for (TActorIterator<ALakeCampfire> Fire(GetWorld()); Fire; ++Fire)
+                        {
+                            Fisher->SetActorLocation(Fire->GetActorLocation() + FVector(125,0,75), false, nullptr, ETeleportType::TeleportPhysics);
+                            if (Fire->IsLit() != (Shot == 6)) Fire->ToggleFrom(*Fisher);
+                            UE_LOG(LogTemp, Display, TEXT("QUIET_LIGHT_FIRE shot=%d lit=%d"), Shot, Fire->IsLit());
+                            break;
+                        }
+                }, FirstShot + Shot * ShotGap - Settle, false);
+            }
+            const float CaptureTime = TimeOfShot(Shot);
+            if (bSurvey)
+            {
+                const float Hour = bSingleHour ? FMath::Clamp(SingleHour, 0.f, 23.999f) : Hours[Shot / Banks];
+                const float Settle = ShotGap - .5f + (Shot % Banks == 0 ? Warmup : 0.f);
+                FTimerHandle Sky;
+                GetWorldTimerManager().SetTimer(Sky, [this, Hour, Settle]
+                {
+                    if (ALakeWeather* Weather = ALakeWeather::Get(GetWorld()))
+                    {
+                        FLakeWeatherState Clear;
+                        Clear.Wind = .51f; Clear.WindYaw = 40; Clear.Cloud = .18f; Clear.Fog = Clear.Rain = 0.f;
+                        Weather->SetWeatherNow(Clear);
+                        Weather->SetHours(Hour - Settle * 24.f / (60.f * ALakeWeather::DayMinutes));
+                    }
+                }, CaptureTime - Settle, false);
+            }
+            if (bAlbum || bSurvey)
+            {
+                const int32 Index = bSurvey ? Shot % Banks : ShoreFirst - 1 + Shot / 4;
+                const int32 Pose = bSurvey ? 0 : Shot % 4;
+                FTimerHandle MoveCamera;
+                GetWorldTimerManager().SetTimer(MoveCamera, [this, Index, Pose, Eye, View]
+                {
+                    APlayerController* PC = GetWorld()->GetFirstPlayerController();
+                    ACameraActor* Cam = PC ? Cast<ACameraActor>(PC->GetViewTarget()) : nullptr;
+                    if (!Cam || Index >= Banks || !LakeMap::Spots().IsValidIndex(Index)) return;
                     const auto& Site = LakeMap::Spots()[Index];
-                    const FVector2D Across(-Site.Outward.Y, Site.Outward.X);
-                    const int32 Pose = Shot % 4;
-                    const double X = Pose == 0 ? -P.Distance : Pose == 1 ? -602 : Pose == 2 ? 943 : 211;
-                    const double Y = Pose == 0 ? P.Offset : Pose == 1 ? -0.45 * P.DetailSide : Pose == 2 ? P.PathSide : 0;
-                    const FVector2D At = Site.Location + Site.Outward * X + Across * Y;
-                    const double Z = X > 0 ? LakeMap::Ground(At.X, At.Y) + 164 : LakeMap::SurfaceZ + (Pose == 0 ? P.Elevation : 187);
-                    const double Yaw = Pose == 3 ? 180. : FMath::RadiansToDegrees(FMath::Atan2((Pose == 1 ? P.DetailSide : 0.) - Y, 100. - X));
-                    const double Pitch = Pose == 0 ? -7. : Pose == 1 ? -8. : Pose == 2 ? -12. : -11.;
-                    Cam->SetActorLocationAndRotation(FVector(At, Z), FRotator(Pitch, YawOf(Site.Outward) + Yaw, 0));
-                    Cam->GetCameraComponent()->SetFieldOfView(Pose == 0 ? 73 : Pose == 1 ? 77 : 89);
+                    if (Index < 4)
+                    {
+                        // Use the original camp, pier, alder and outflow review cameras.
+                        FVector Position = Eye;
+                        FRotator Rotation = View;
+                        float Fov = 70.f;
+                        if (Index == 2)
+                        {
+                            Position = AlderViews[0].Eye;
+                            Rotation = AlderViews[0].Rotation;
+                            Fov = AlderViews[0].Fov;
+                        }
+                        else if (Index == 1 || Index == 3)
+                        {
+                            const auto& Deck = LakeMap::Pier();
+                            const FBankView& V = Index == 1 ? PierViews[0] : OutflowViews[0];
+                            const FVector2D Origin = Index == 1 ? Deck.Root : Site.Location;
+                            const FVector2D Axis = Index == 1 ? Deck.Dir : Site.Outward;
+                            Position = FVector(Origin + Axis * V.Along + FVector2D(-Axis.Y, Axis.X) * V.Across, LakeMap::SurfaceZ + V.Height);
+                            Rotation = FRotator(V.Pitch, YawOf(Axis) + V.Yaw, 0);
+                            Fov = V.Fov;
+                        }
+                        Cam->SetActorLocationAndRotation(Position, Rotation);
+                        Cam->GetCameraComponent()->SetFieldOfView(Fov);
+                    }
+                    else
+                    {
+                        const FAlbumPose& P = Album[Index - 4];
+                        const FVector2D Across(-Site.Outward.Y, Site.Outward.X);
+                        const double X = Pose == 0 ? -P.Distance : Pose == 1 ? -602 : Pose == 2 ? 943 : 211;
+                        const double Y = Pose == 0 ? P.Offset : Pose == 1 ? -0.45 * P.DetailSide : Pose == 2 ? P.PathSide : 0;
+                        const FVector2D At = Site.Location + Site.Outward * X + Across * Y;
+                        const double Z = X > 0 ? LakeMap::Ground(At.X, At.Y) + 164 : LakeMap::SurfaceZ + (Pose == 0 ? P.Elevation : 187);
+                        const double Yaw = Pose == 3 ? 180. : FMath::RadiansToDegrees(FMath::Atan2((Pose == 1 ? P.DetailSide : 0.) - Y, 100. - X));
+                        const double Pitch = Pose == 0 ? -7. : Pose == 1 ? -8. : Pose == 2 ? -12. : -11.;
+                        Cam->SetActorLocationAndRotation(FVector(At, Z), FRotator(Pitch, YawOf(Site.Outward) + Yaw, 0));
+                        Cam->GetCameraComponent()->SetFieldOfView(Pose == 0 ? 73 : Pose == 1 ? 77 : 89);
+                    }
                     if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
                     UE_LOG(LogTemp, Display, TEXT("QUIET_SHORE_CUT %d %s %d"), Index + 1, Site.Name, Pose);
-                }, FirstShot + Shot * ShotGap - FMath::Min(ShotGap - .25f, 5.f), false);
+                }, CaptureTime - FMath::Min(ShotGap - .25f, 5.f), false);
             }
             FTimerHandle Capture;
             GetWorldTimerManager().SetTimer(Capture, [this, File]
             {
                 FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / File, false, false);
-                const float PreviewWindNow = ALakeWeather::Get(GetWorld()) ? ALakeWeather::Get(GetWorld())->Current().Wind : -1.0f;
-                UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_PREVIEW %s frame=%.1f ms wind=%.2f"), *File, FApp::GetDeltaTime() * 1000, PreviewWindNow);
-            }, FirstShot + (Shot + (bFrames ? .5f : 0.f)) * ShotGap, false);
+                const ALakeWeather* Weather = ALakeWeather::Get(GetWorld());
+                UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_PREVIEW %s frame=%.1f ms wind=%.2f hour=%.3f"),
+                    *File, FApp::GetDeltaTime() * 1000, Weather ? Weather->Current().Wind : -1.f, Weather ? Weather->Hours() : -1.f);
+            }, CaptureTime + (bFrames ? .5f * ShotGap : 0.f), false);
         }
         CaptureTimer.Invalidate();
         if (!FParse::Param(FCommandLine::Get(), TEXT("PreviewStay")))
-            GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, FirstShot + (ShotCount - 1) * ShotGap + 1.0f, false);
+            GetWorldTimerManager().SetTimer(ExitTimer, [] { FPlatformMisc::RequestExit(false); }, TimeOfShot(ShotCount - 1) + 1.0f, false);
         UE_LOG(LogTemp, Display, TEXT("QUIET_LAKE_SCENE_CAMERA %s eye=%s view=%s"), *SceneView, *Eye.ToCompactString(), *View.ToCompactString());
     }
     // Reproducible visual check; only enabled by an explicit command-line switch.
