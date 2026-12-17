@@ -1,48 +1,74 @@
-"""Build the shared lake-bed light multiplier in a terrain material."""
+"""Generate /Game/Bottom/M_LakeCaustics for the lake's directional sun.
+Run UnrealEditor-Cmd with -run=pythonscript -AllowCommandletRendering -script=.../BedCaustics.py.
+"""
+from pathlib import Path
+import runpy
 import unreal
 
+waves = runpy.run_path(str(Path(__file__).with_name('LakeWindPackets.py')))
 lib = unreal.MaterialEditingLibrary
-LABEL = 'Refracted lake sunlight'
 
-# Distances are in cm. A narrow band around a fold in the projected wave field
-# approximates the finite-width line where neighbouring refracted rays converge.
-FOCUS = """
-float depth = -25.0 - P.z;
-// The surface shader handles the return path. Account for light lost on the
-// way down to the silt, retaining diffuse light even in the deep basin.
-float bedLight = lerp(0.12, 1.0, exp2(-max(depth, 0.0) / 38.0));
-float strength = saturate(Sun) * smoothstep(0.02, 0.24, ToSun.z)
-               * smoothstep(2.0, 22.0, depth) * (1.0 - smoothstep(90.0, 275.0, depth));
-float3 ray = refract(-ToSun, float3(0, 0, 1), 1.0 / 1.333);
-float2 surfaceXY = P.xy - ray.xy * depth / max(0.1, -ray.z);
-float footprint = max(length(ddx(surfaceXY)), length(ddy(surfaceXY)));
-if (strength <= 0.0 || footprint >= 10.0) return bedLight;
-
-// Four crossing surface waves with different wavelengths. Long undulations bend
-// the short crests; changing wind shifts their amplitude continuously.
-float2 q = surfaceXY + 8.0 * sin(surfaceXY.yx * float2(0.026, 0.017) + Time * float2(0.38, -0.29));
-float4 dx = float4(0.96, -0.35, 0.60, 0.12);
-float4 dy = float4(0.28,  0.94, 0.80,-0.99);
-float4 phase = (q.x * dx + q.y * dy) * float4(0.112, 0.085, 0.177, 0.213)
-             - Time * float4(1.4, 1.05, 1.82, 2.24);
-float4 bend = cos(phase) * float4(0.88, 0.75, 0.49, 0.30)
-            * lerp(0.90, 1.22, saturate(Wind)) * lerp(0.64, 1.32, smoothstep(8.0, 105.0, depth));
-float crossSlope = dot(bend, dx * dy);
-float area = (1.0 - dot(bend, dx * dx)) * (1.0 - dot(bend, dy * dy)) - crossSlope * crossSlope;
-float width = 0.18 + 0.065 * footprint;
-float ribbon = exp2(-area * area / (width * width));
-float filtered = (1.0 - smoothstep(1.5, 10.0, footprint)) * 0.18 / width;
-return bedLight * (1.0 + strength * filtered * (1.85 * ribbon - 0.16));
+# Project along the mean refracted ray to the point where it entered the water.
+# A light function attenuates direct sunlight only. White is the neutral value.
+PROJECTION = """
+float depth = Ray.w - P.z;
+float3 ray = refract(Ray.xyz, float3(0,0,1), 1.0/1.333);
+float2 pos = (float2)P.xy - ray.xy * (depth / max(.1, -ray.z));
+float pixel = max(length(ddx(pos)), length(ddy(pos)));
+float strength = saturate(Sun) * smoothstep(.025,.32,-Ray.z)
+               * smoothstep(3,24,depth) * (1-smoothstep(76,200,depth))
+               * smoothstep(.005,.11,Amount) * (1-smoothstep(1.3,5.5,pixel));
+[branch] if (strength <= .001 || ShoreUV.z <= 0) return 1;
+float2 waterUV = (pos - ShoreUV.xy) * ShoreUV.zw;
+float water = Texture2DSampleLevel(Shore, ShoreSampler, waterUV, 0).r;
+[branch] if (water <= .02) return 1;
+""" + waves["SHELTER"] + waves["GUST"] + """
+// A crest of the surface slope field concentrates light a quarter period
+// past a slope maximum. Sum the two quadratures before sharpening the crest:
+// at crossings the bright lines bend, briefly split, then lose coherence.
+float2 wave = 0;
+float energy = 0;
+float2 crossRipple = 0;
+float spread = 0;
+""" + waves["PACKET"] + """
+            [branch] if (envelope <= .0001) continue;
+            float s, c;
+            sincos(phase,s,c);
+            wave += envelope * float2(s,c);
+            // Short transverse ripples ride the front, with a different phase
+            // for every packet. Reuse the packet lifetime so births never pop.
+            float2 chop = sin(float2(.54*v + t*5.7 + rnd.z*11 + phase*.33,
+                                     .215*v - t*4.2 + phase*.65));
+            crossRipple += envelope * chop;
+            spread += envelope * sin(.074*v + .93*phase + 2.6*chop.x + 8*rnd.w);
+            energy += envelope;
+        }
+float coherence = length(wave);
+float twist = dot(crossRipple,float2(.18,.48)) / max(.55,energy);
+float ridge = saturate(dot(wave,float2(cos(twist),sin(twist))) / max(.001,coherence));
+float focus = saturate(.5 + .5*spread / max(.1,energy));
+float width = lerp(.00085,.0055,focus*focus) + .0015*fresh;
+float filtered = width + .002*pixel*pixel;
+float crest = exp2((ridge-1) / filtered) * sqrt(width / filtered);
+float contrast = smoothstep(.015,.37,energy) * smoothstep(.025,.25,coherence);
+float weight = strength * smoothstep(.02,.57,water) * lerp(.64,1,shelter) * lerp(.82,1,patch);
+// Keep the average stable as crests disperse. The lit fraction peaks
+// at the wave front and gently decays on either side.
+float band = saturate((.66+.52*focus)*crest + .18*ridge*ridge*ridge*ridge);
+return 1 - weight * (.71 - .71*contrast*band);
 """
 
 
-def bed_light(mat, position):
-    for expr in lib.get_material_expressions(mat):
-        if isinstance(expr, unreal.MaterialExpressionCustom) and expr.get_editor_property('description') == LABEL:
-            expr.set_editor_property('code', FOCUS)
-            if not lib.connect_material_expressions(position, '', expr, 'P'):
-                raise RuntimeError('Cannot reconnect lake caustics to world position')
-            return expr
+def build():
+    name, folder = 'M_LakeCaustics', '/Game/Bottom'
+    path = folder + '/' + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        mat = unreal.load_asset(path)
+        lib.delete_all_material_expressions(mat)
+    else:
+        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property('material_domain', unreal.MaterialDomain.MD_LIGHT_FUNCTION)
 
     def node(cls, **props):
         expr = lib.create_material_expression(mat, cls)
@@ -50,23 +76,39 @@ def bed_light(mat, position):
             expr.set_editor_property(key, value)
         return expr
 
-    weather = unreal.load_asset('/Game/Weather/MPC_Weather')
     inputs = {
-        'P': position,
-        'Time': node(unreal.MaterialExpressionTime),
-        'Sun': node(unreal.MaterialExpressionCollectionParameter, collection=weather, parameter_name='Sunshine'),
-        'Wind': node(unreal.MaterialExpressionCollectionParameter, collection=weather, parameter_name='Wind'),
-        'ToSun': node(unreal.MaterialExpressionSkyAtmosphereLightDirection),
+        'P': node(unreal.MaterialExpressionWorldPosition),
+        'Seconds': node(unreal.MaterialExpressionTime),
+        'Sun': node(unreal.MaterialExpressionCollectionParameter,
+                    collection=unreal.load_asset('/Game/Weather/MPC_Weather'), parameter_name='Sunshine'),
+        'Ray': node(unreal.MaterialExpressionVectorParameter, parameter_name='SunRay'),
+        'Flow': node(unreal.MaterialExpressionVectorParameter, parameter_name='GustFlow'),
+        'Amount': node(unreal.MaterialExpressionScalarParameter, parameter_name='WindRipple'),
+        'ShoreUV': node(unreal.MaterialExpressionVectorParameter, parameter_name='WindShoreUV'),
+        'Shore': node(unreal.MaterialExpressionTextureObjectParameter, parameter_name='WindShoreMask',
+                      texture=unreal.load_asset('/Engine/EngineResources/Black')),
     }
-    factor = node(unreal.MaterialExpressionCustom, description=LABEL, code=FOCUS,
-                  output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    focus = node(unreal.MaterialExpressionCustom, description='Lake sunlight through wind ripples',
+                 code=PROJECTION, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     pins = []
-    for name in inputs:
+    for key in inputs:
         pin = unreal.CustomInput()
-        pin.set_editor_property('input_name', name)
+        pin.set_editor_property('input_name', key)
         pins.append(pin)
-    factor.set_editor_property('inputs', pins)
-    for name, expr in inputs.items():
-        if not lib.connect_material_expressions(expr, '', factor, name):
-            raise RuntimeError('Cannot connect lake caustic input ' + name)
-    return factor
+    focus.set_editor_property('inputs', pins)
+    for key, expr in inputs.items():
+        output = 'RGBA' if isinstance(expr, unreal.MaterialExpressionVectorParameter) else ''
+        if not lib.connect_material_expressions(expr, output, focus, key):
+            raise RuntimeError('Cannot connect ' + key)
+    if not lib.connect_material_property(focus, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+        raise RuntimeError('Cannot connect sunlight')
+    lib.layout_material_expressions(mat)
+    errors = lib.recompile_material(mat)
+    if errors:
+        raise RuntimeError(str(errors))
+    if not unreal.EditorAssetLibrary.save_loaded_asset(mat):
+        raise RuntimeError('Cannot save ' + path)
+    unreal.log('CAUSTIC_READY ' + path)
+
+
+build()

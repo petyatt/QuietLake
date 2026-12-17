@@ -9,6 +9,7 @@
 #include "LakeVillage.h"
 #include "Components/BoxComponent.h"
 #include "LakeWeather.h"
+#include "LakeWaves.h"
 #include "LandscapeProxy.h"
 #include "Engine/CollisionProfile.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
@@ -883,6 +884,8 @@ void ALakeEnvironment::BeginPlay()
         Sun->SetMobility(EComponentMobility::Movable);
         auto* SunComponent = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
         SunComponent->SetAtmosphereSunLight(true);
+        if (ULakeWaves* Waves = ULakeWaves::Get(GetWorld()))
+            Waves->SetLakeSun(SunComponent);
         // The sun is the forward shading light by day: the moon takes over at night (LakeWeather).
         SunComponent->SetForwardShadingPriority(1);
         SunComponent->SetIntensity(6.5f);
@@ -1369,13 +1372,36 @@ void ALakeEnvironment::BeginPlay()
         FParse::Value(FCommandLine::Get(), TEXT("SceneShotGap="), ShotGap);
         ShotGap = FMath::Max(ShotGap, 0.1f);
         // Match the existing -WaveFrames -UseFixedTimeStep -FPS=24 motion check.
-        const bool bFrames = bWaterView && FParse::Param(FCommandLine::Get(), TEXT("WaveFrames"));
+        const bool bCaustics = SceneView == TEXT("Caustics") && GetNetMode() == NM_Standalone;
+        const bool bFrames = (bWaterView || bCaustics) && FParse::Param(FCommandLine::Get(), TEXT("WaveFrames"));
         if (bFrames)
         {
             ShotCount = 96;
             FParse::Value(FCommandLine::Get(), TEXT("WaveFrameCount="), ShotCount);
             ShotCount = FMath::Clamp(ShotCount, 1, 720);
             ShotGap = 1.0f / 24;
+        }
+        // -ScenePreview=Caustics compares the same shallow water at several banks and light levels.
+        // -WaveFrames -CausticView=1..12 holds one camera for a 24 fps clip.
+        struct FBedView { int32 Spot; float Depth, Height, Pitch, Hour, Wind, Cloud, Rain; const TCHAR* Subject = nullptr; };
+        static constexpr FBedView BedViews[] = {
+            {0, 42, 128, -60, 13, .18f, .08f, 0}, {10, 35, 92, -74, 13, .18f, .08f, 0},
+            {5, 45, 110, -48, 10, .16f, .08f, 0}, {13, 84, -28, -42, 13, .18f, .08f, 0, TEXT("SM_BottomLog")},
+            {10, 65, -18, -43, 13, .18f, .08f, 0, TEXT("SM_Weed_Elodea")}, {0, 185, -70, -50, 13, .18f, .08f, 0},
+            {0, 42, 128, -60, 5, .18f, .08f, 0}, {0, 42, 128, -60, 20.5f, .18f, .08f, 0},
+            {0, 42, 128, -60, 1, .18f, .08f, 0}, {0, 42, 128, -60, 13, .18f, 1, .8f},
+            {0, 42, 128, -60, 13, 0, .08f, 0}, {0, 42, 128, -60, 13, .55f, .08f, 0}
+        };
+        int32 BedView = 1;
+        if (bCaustics)
+        {
+            FParse::Value(FCommandLine::Get(), TEXT("CausticView="), BedView);
+            BedView = FMath::Clamp(BedView, 1, int32(UE_ARRAY_COUNT(BedViews)));
+            if (!bFrames)
+            {
+                ShotCount = UE_ARRAY_COUNT(BedViews);
+                ShotGap = FMath::Max(ShotGap, 6.f);
+            }
         }
         // -ScenePreview=ShoreAlbum [-ShoreFirst=5] visits the surveyed sites in
         // album order. The same camera cuts can be replayed across art passes.
@@ -1495,6 +1521,53 @@ void ALakeEnvironment::BeginPlay()
                 }, FirstShot + Shot * ShotGap - Settle, false);
             }
             const float CaptureTime = TimeOfShot(Shot);
+            if (bCaustics && (!bFrames || Shot == 0))
+            {
+                const FBedView Cut = BedViews[bFrames ? BedView - 1 : Shot];
+                const float Settle = (Shot == 0 ? FirstShot : ShotGap) - .5f;
+                FTimerHandle Move;
+                GetWorldTimerManager().SetTimer(Move, [this, Cut, Settle]
+                {
+                    if (ALakeWeather* Weather = ALakeWeather::Get(GetWorld()))
+                    {
+                        FLakeWeatherState State;
+                        State.Wind = Cut.Wind; State.WindYaw = 40; State.Cloud = Cut.Cloud;
+                        State.Fog = 0; State.Rain = Cut.Rain;
+                        Weather->SetWeatherNow(State);
+                        Weather->SetHours(Cut.Hour - Settle * 24.f / (60.f * ALakeWeather::DayMinutes));
+                    }
+                    APlayerController* PC = GetWorld()->GetFirstPlayerController();
+                    ACameraActor* Cam = PC ? Cast<ACameraActor>(PC->GetViewTarget()) : nullptr;
+                    if (!Cam || !LakeMap::Spots().IsValidIndex(Cut.Spot)) return;
+                    const auto& Site = LakeMap::Spots()[Cut.Spot];
+                    const FVector2D Dir = -Site.Outward;
+                    FVector2D Target = Site.Location;
+                    for (int32 N = 0; N < 180 && LakeMap::Depth(Target.X, Target.Y) < Cut.Depth; ++N)
+                        Target += Dir * 10.;
+                    // The casting lanes are kept clear of props. Aim at a real nearby instance.
+                    if (Cut.Subject)
+                    {
+                        double Best = TNumericLimits<double>::Max();
+                        for (const FLakeBottomGroup& Group : LakeBottom::DefaultLayout())
+                        {
+                            if (!FString(Group.MeshPath).Contains(Cut.Subject)) continue;
+                            for (const FTransform& Instance : Group.Instances)
+                            {
+                                const FVector2D Q(Instance.GetLocation());
+                                const float D = LakeMap::Depth(Q.X, Q.Y);
+                                if (FMath::Abs(D - Cut.Depth) > 22.f) continue;
+                                const double Dist = FVector2D::DistSquared(Q, Site.Location);
+                                if (Dist < Best) { Best = Dist; Target = Q; }
+                            }
+                        }
+                    }
+                    const float Depth = LakeMap::Depth(Target.X, Target.Y);
+                    const FVector2D P = Target - Dir * ((Cut.Height + Depth) / FMath::Tan(FMath::DegreesToRadians(-Cut.Pitch)));
+                    Cam->SetActorLocationAndRotation(FVector(P, LakeMap::SurfaceZ + Cut.Height), FRotator(Cut.Pitch, YawOf(Dir), 0));
+                    Cam->GetCameraComponent()->SetFieldOfView(65);
+                    UE_LOG(LogTemp, Display, TEXT("QUIET_BED_VIEW %s depth %.1f"), Site.Name, Depth);
+                }, CaptureTime - Settle, false);
+            }
             if (bSurvey)
             {
                 const float Hour = bSingleHour ? FMath::Clamp(SingleHour, 0.f, 23.999f) : Hours[Shot / Banks];

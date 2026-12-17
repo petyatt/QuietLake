@@ -3,6 +3,7 @@
 #include "LakeMap.h"
 #include "LakeWeather.h"
 #include "EngineUtils.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/GameStateBase.h"
 #include "WaterBodyLakeActor.h"
@@ -178,6 +179,18 @@ void ULakeWaves::Rebuild(float Speed, float Yaw)
     BuiltYaw = Yaw;
 }
 
+void ULakeWaves::SetLakeSun(UDirectionalLightComponent* Sun)
+{
+    LakeSun = Sun;
+    if (!Sun || FParse::Param(FCommandLine::Get(), TEXT("NoLakeCaustics"))) return;
+    if (UMaterialInterface* Pattern = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Bottom/M_LakeCaustics.M_LakeCaustics")))
+    {
+        Caustics = UMaterialInstanceDynamic::Create(Pattern, this);
+        Sun->SetLightFunctionDisabledBrightness(1.f);
+        Sun->SetLightFunctionMaterial(Caustics);
+    }
+}
+
 void ULakeWaves::ApplyRipple(float Speed)
 {
     UWaterBodyComponent* Body = Lake.Get();
@@ -186,7 +199,18 @@ void ULakeWaves::ApplyRipple(float Speed)
     const float Ripple = ULakeWaveGenerator::Ripple(Speed);
     const float Course = FMath::DegreesToRadians(SmoothYaw);
     Material->SetScalarParameterValue(TEXT("WindRipple"), Ripple);
-    Material->SetVectorParameterValue(TEXT("GustFlow"), FLinearColor(FMath::Cos(Course), FMath::Sin(Course), GustDrift.X, GustDrift.Y));
+    const FLinearColor Flow(FMath::Cos(Course), FMath::Sin(Course), GustDrift.X, GustDrift.Y);
+    Material->SetVectorParameterValue(TEXT("GustFlow"), Flow);
+    // Use the very same wave packets, gust drift and wind shelter as the surface.
+    if (Caustics && LakeSun.IsValid() && ShoreMask)
+    {
+        const FVector Ray = LakeSun->GetForwardVector();
+        Caustics->SetVectorParameterValue(TEXT("SunRay"), FLinearColor(Ray.X, Ray.Y, Ray.Z, LakeMap::SurfaceZ));
+        Caustics->SetVectorParameterValue(TEXT("GustFlow"), Flow);
+        Caustics->SetScalarParameterValue(TEXT("WindRipple"), Ripple);
+        Caustics->SetTextureParameterValue(TEXT("WindShoreMask"), ShoreMask);
+        Caustics->SetVectorParameterValue(TEXT("WindShoreUV"), ShoreUV);
+    }
     if (ShoreMask)
     {
         Material->SetTextureParameterValue(TEXT("WindShoreMask"), ShoreMask);

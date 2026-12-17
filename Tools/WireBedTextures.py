@@ -2,8 +2,7 @@
 
 The underwater part of the base colour stops being a flat tone: the bed samples two scanned
 surfaces by world position — sand in the shallows, silt further out — and the existing base colour
-(the banks, the clay faces) shows through above the waterline. The sun's caustics are multiplied in
-on top. The two masks come from one small Custom node, so nothing is done to the existing custom
+(the banks, the clay faces) shows through above the waterline. Both sediment layers use the same depth attenuation. The two masks come from one small Custom node, so nothing is done to the existing custom
 node's inputs.
 
 Textures are Poly Haven CC0 (aerial_beach_02, brown_mud_rocks_01).
@@ -137,9 +136,9 @@ connect(mud, 'RGB', bed, 'A')
 connect(sand, 'RGB', bed, 'B')
 connect(sand_mask, '', bed, 'Alpha')
 
-# The existing terrain colour already includes refracted light. Apply the same
+# The existing terrain colour already includes depth attenuation. Apply the same
 # factor to the scanned sediment before blending the two at the waterline.
-bed_light = runpy.run_path(str(Path(__file__).with_name('BedCaustics.py')))['bed_light']
+bed_light = runpy.run_path(str(Path(__file__).with_name('BedAttenuation.py')))['bed_light']
 lit_bed = node(mat, unreal.MaterialExpressionMultiply)
 connect(bed, '', lit_bed, 'A')
 connect(bed_light(mat, world), '', lit_bed, 'B')

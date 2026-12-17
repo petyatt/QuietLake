@@ -46,6 +46,7 @@ class QUIETLAKE_API ULakeWaves : public UTickableWorldSubsystem
     GENERATED_BODY()
 public:
     static ULakeWaves* Get(const UWorld* World);
+    void SetLakeSun(class UDirectionalLightComponent* Sun);
     /** The lake surface at P (world Z, cm): the still level plus the wind waves. */
     static float SurfaceAt(const UWorld* World, const FVector2D& P, FVector* OutNormal = nullptr);
     /** The waves alone at P (cm above the still level); the surface normal if asked. */
@@ -67,6 +68,8 @@ private:
     void ApplyRipple(float Speed);
 
     TWeakObjectPtr<UWaterBodyComponent> Lake;
+    TWeakObjectPtr<UDirectionalLightComponent> LakeSun;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Caustics;
     UPROPERTY() TObjectPtr<UGerstnerWaterWaves> Waves;
     UPROPERTY() TObjectPtr<ULakeWaveGenerator> Generator;
     UPROPERTY() TObjectPtr<UTexture2D> ShoreMask;

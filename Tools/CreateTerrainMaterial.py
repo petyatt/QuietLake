@@ -14,7 +14,7 @@ import unreal
 
 lib = unreal.MaterialEditingLibrary
 assets = unreal.AssetToolsHelpers.get_asset_tools()
-bed_light = runpy.run_path(str(Path(__file__).with_name('BedCaustics.py')))['bed_light']
+bed_light = runpy.run_path(str(Path(__file__).with_name('BedAttenuation.py')))['bed_light']
 SURF = '/Game/Fab/Megascans/Surfaces/'
 LAYERS = {
     # name: (texture folder, texture id, tile size in cm)
